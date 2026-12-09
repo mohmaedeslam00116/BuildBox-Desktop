@@ -289,7 +289,7 @@ class GitHubDesktopClient {
             return
         }
         if (downloadedFile.name.endsWith(".exe", ignoreCase = true)) {
-            ProcessBuilder(downloadedFile.absolutePath).start()
+            ProcessBuilder(downloadedFile.absolutePath, "--silent", "--launch").start()
             kotlin.system.exitProcess(0)
         } else {
             val appExe = detectPackagedExeDir()

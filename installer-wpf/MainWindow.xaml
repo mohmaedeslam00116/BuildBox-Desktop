@@ -9,7 +9,8 @@
         ResizeMode="NoResize"
         WindowStartupLocation="CenterScreen"
         FlowDirection="RightToLeft"
-        FontFamily="Segoe UI, Tahoma, Arial">
+        FontFamily="Segoe UI, Tahoma, Arial"
+        KeyDown="Window_KeyDown">
 
     <Border x:Name="RootBorder" CornerRadius="16" Background="#0E1017" BorderBrush="#232838" BorderThickness="1"
             ClipToBounds="True" MouseLeftButtonDown="Window_MouseLeftButtonDown">
@@ -87,10 +88,14 @@
                     <TextBlock Text="مصنع التطبيقات والمواقع — حوّل مشاريعك إلى تطبيقات حقيقية بضغطة واحدة"
                                HorizontalAlignment="Center" FontSize="14" Foreground="#94A3B8" Margin="0,0,0,22"/>
 
+                    <Border x:Name="UpgradeBadge" Visibility="Collapsed" Background="#171A24" BorderBrush="#4D00D1FF" BorderThickness="1" CornerRadius="10" Padding="12,5" Margin="0,0,0,12" HorizontalAlignment="Center">
+                        <TextBlock x:Name="UpgradeBadgeText" Text="تحديث من v2.0.0" FontSize="12" Foreground="#00D1FF"/>
+                    </Border>
+
                     <Button Style="{StaticResource PrimaryGradBtn}" Width="280" Height="48" Click="StartInstall_Click">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Path Data="M12,3V15M12,15L7,10M12,15L17,10M4,19H20" Stroke="#FFFFFF" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="18" Height="18" Stretch="Uniform" Margin="0,0,8,0"/>
-                            <TextBlock Text="تثبيت" FontSize="15" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="WelcomeInstallBtnText" Text="تثبيت" FontSize="15" FontWeight="SemiBold"/>
                         </StackPanel>
                     </Button>
 
@@ -405,6 +410,7 @@
                             <TextBlock Text="تشغيل BuildBox" FontSize="14" FontWeight="SemiBold"/>
                         </StackPanel>
                     </Button>
+                    <Button Style="{StaticResource SecondaryBtn}" Content="فتح مجلد التثبيت" Click="OpenInstallDir_Click" Margin="0,0,12,0"/>
                     <Button Style="{StaticResource SecondaryBtn}" Content="إغلاق" Click="Close_Click"/>
                 </StackPanel>
             </Grid>
@@ -458,6 +464,7 @@
 
                 <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center">
                     <Button Style="{StaticResource PrimaryGradBtn}" Width="170" Height="44" Content="إعادة المحاولة" Click="StartInstall_Click" Margin="0,0,12,0"/>
+                    <Button Style="{StaticResource SecondaryBtn}" Content="فتح مجلد التثبيت" Click="OpenInstallDir_Click" Margin="0,0,12,0"/>
                     <Button Style="{StaticResource SecondaryBtn}" Content="إغلاق" Click="Close_Click"/>
                 </StackPanel>
             </Grid>
