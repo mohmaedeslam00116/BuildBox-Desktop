@@ -396,6 +396,10 @@ fun HomeUploadTab(
         }
     }
 
+    val selectedFile = remember(selectedPath) {
+        selectedPath.trim().takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+    }
+
     LaunchedEffect(selectedFile) {
         inspection = if (selectedFile != null) {
             runCatching { client.inspectProjectSource(selectedFile) }.getOrNull()
@@ -403,10 +407,6 @@ fun HomeUploadTab(
         inspection?.let { info ->
             outputType = info.suggestedOutputType
         }
-    }
-
-    val selectedFile = remember(selectedPath) {
-        selectedPath.trim().takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
     }
     val cleanRepo = sanitizeRepoName(repoName)
     val existingRepoMatch = remember(cleanRepo, repos) {

@@ -237,7 +237,7 @@ fun main() = application {
 }
 
 @Composable
-fun BuildBoxDesktopApp(droppedProjectFile = droppedProjectFile, isDraggingOver = isDraggingFileOverWindow, onConsumeDroppedFile = { droppedProjectFile = null }) {
+fun BuildBoxDesktopApp(droppedProjectFile: java.io.File? = null, isDraggingOver: Boolean = false, onConsumeDroppedFile: () -> Unit = {}) {
     val client = remember { GitHubDesktopClient() }
     val scope = rememberCoroutineScope()
 
