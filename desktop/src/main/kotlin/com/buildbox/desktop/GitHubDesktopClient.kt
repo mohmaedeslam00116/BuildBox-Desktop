@@ -179,18 +179,23 @@ class GitHubDesktopClient {
                 val assets = o.optJSONArray("assets") ?: JSONArray()
                 var zipUrl: String? = null
                 var zipName: String? = null
+                var zipSize = 0L
                 var exeUrl: String? = null
                 var exeName: String? = null
+                var exeSize = 0L
                 for (i in 0 until assets.length()) {
                     val a = assets.getJSONObject(i)
                     val name = a.optString("name", "")
                     val dlUrl = a.optString("browser_download_url", "")
+                    val size = a.optLong("size", 0L)
                     if (name.endsWith(".exe", ignoreCase = true) && exeUrl == null) {
                         exeUrl = dlUrl
                         exeName = name
+                        exeSize = size
                     } else if (name.endsWith(".zip", ignoreCase = true) && zipUrl == null) {
                         zipUrl = dlUrl
                         zipName = name
+                        zipSize = size
                     }
                 }
                 AppReleaseInfo(
@@ -200,8 +205,10 @@ class GitHubDesktopClient {
                     htmlUrl = o.optString("html_url", "https://github.com/$repoFullName/releases"),
                     portableZipUrl = zipUrl,
                     portableZipName = zipName,
+                    portableZipSizeBytes = zipSize,
                     installerExeUrl = exeUrl,
                     installerExeName = exeName,
+                    installerExeSizeBytes = exeSize,
                     publishedAt = o.optString("published_at", "").take(10)
                 )
             }
@@ -314,6 +321,42 @@ class GitHubDesktopClient {
         return candidates.firstOrNull {
             it.exists() && it.name.equals("BuildBox.exe", ignoreCase = true)
         }
+    }
+
+
+    suspend fun listRunSteps(
+        token: String,
+        owner: String,
+        repo: String,
+        runId: Long
+    ): List<RunStepItem> = withContext(Dispatchers.IO) {
+        try {
+            val req = requestBuilder(
+                "https://api.github.com/repos/$owner/$repo/actions/runs/$runId/jobs",
+                token
+            ).get().build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext emptyList()
+                val jobs = JSONObject(resp.body?.string().orEmpty()).optJSONArray("jobs") ?: return@withContext emptyList()
+                if (jobs.length() == 0) return@withContext emptyList()
+                val steps = jobs.getJSONObject(0).optJSONArray("steps") ?: return@withContext emptyList()
+                (0 until steps.length()).map { i ->
+                    val s = steps.getJSONObject(i)
+                    RunStepItem(
+                        name = s.optString("name", "Step"),
+                        status = s.optString("status", "queued"),
+                        conclusion = if (s.isNull("conclusion")) null else s.optString("conclusion")
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun clearSession() {
+        val current = loadConfig()
+        saveConfig(current.copy(token = ""))
     }
 
     suspend fun verifyToken(token: String): Result<UserProfile> = withContext(Dispatchers.IO) {
@@ -430,7 +473,8 @@ class GitHubDesktopClient {
                         createdAt = o.optString("created_at", "").replace("T", " ").take(16),
                         htmlUrl = o.getString("html_url"),
                         headBranch = o.optString("head_branch", "main"),
-                        event = o.optString("event", "push")
+                        event = o.optString("event", "push"),
+                        runNumber = o.optInt("run_number", 0)
                     )
                 }
             }

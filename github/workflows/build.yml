@@ -1,0 +1,62 @@
+name: Build Windows Desktop
+
+on:
+  push:
+    branches: ["main", "master"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+
+      - name: Build Portable Windows Distributable
+        env:
+          GITHUB_OAUTH_CLIENT_ID: ${{ secrets.OAUTH_CLIENT_ID }}
+        run: gradle :desktop:createDistributable --no-daemon --stacktrace
+
+      - name: Package Portable ZIP
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist-out | Out-Null
+          Compress-Archive -Path "desktop/build/compose/binaries/main/app/BuildBox/*" -DestinationPath "dist-out/BuildBox-Windows-Portable.zip" -Force
+
+      - name: Build Custom Inno Setup Installer (.exe)
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          $ver = "2.0.${{ github.run_number }}"
+          & $iscc "/DAppVersion=$ver" "installer\buildbox-installer.iss"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BuildBox-Windows-Desktop
+          path: dist-out/*
+          if-no-files-found: error
+
+      - name: Publish Windows Release
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $TAG = "v2.0.${{ github.run_number }}-win"
+          $files = Get-ChildItem -Path "dist-out" | ForEach-Object { $_.FullName }
+          gh release create $TAG $files --title "BuildBox Windows $TAG" --notes "BuildBox Desktop v2.0.${{ github.run_number }} (Custom Installer + Portable ZIP)" || $true

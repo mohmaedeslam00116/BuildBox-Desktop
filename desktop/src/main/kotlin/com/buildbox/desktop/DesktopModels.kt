@@ -16,6 +16,12 @@ object DesktopColors {
     val SuccessGreen = Color(0xFF22C55E)
     val WarningAmber = Color(0xFFF59E0B)
     val ErrorRed = Color(0xFFEF4444)
+
+    val PrimaryContainer = Color(0xFF1E224A)
+    val TealContainer = Color(0xFF102C30)
+    val SuccessContainer = Color(0xFF132E24)
+    val WarningContainer = Color(0xFF2E2312)
+    val ErrorContainer = Color(0xFF2E151B)
 }
 
 enum class DesktopTab(val title: String) {
@@ -48,6 +54,18 @@ enum class BuildOutputType(
     )
 }
 
+enum class ToastType {
+    SUCCESS,
+    ERROR,
+    INFO
+}
+
+data class ToastMessage(
+    val id: Long = System.currentTimeMillis(),
+    val text: String,
+    val type: ToastType = ToastType.INFO
+)
+
 data class UserProfile(
     val login: String,
     val name: String,
@@ -76,7 +94,14 @@ data class WorkflowRunItem(
     val createdAt: String,
     val htmlUrl: String,
     val headBranch: String,
-    val event: String
+    val event: String,
+    val runNumber: Int = 0
+)
+
+data class RunStepItem(
+    val name: String,
+    val status: String,
+    val conclusion: String?
 )
 
 data class ArtifactItem(
@@ -106,6 +131,20 @@ data class OAuthDevicePrompt(
     val verificationUri: String,
     val expiresIn: Int,
     val interval: Int
+)
+
+data class AppReleaseInfo(
+    val tagName: String,
+    val version: String,
+    val notes: String,
+    val htmlUrl: String,
+    val portableZipUrl: String?,
+    val portableZipName: String?,
+    val portableZipSizeBytes: Long = 0L,
+    val installerExeUrl: String?,
+    val installerExeName: String?,
+    val installerExeSizeBytes: Long = 0L,
+    val publishedAt: String
 )
 
 data class BuildErrorAnalysis(
@@ -204,15 +243,3 @@ object DesktopLogAnalyzer {
         )
     }
 }
-
-data class AppReleaseInfo(
-    val tagName: String,
-    val version: String,
-    val notes: String,
-    val htmlUrl: String,
-    val portableZipUrl: String?,
-    val portableZipName: String?,
-    val installerExeUrl: String?,
-    val installerExeName: String?,
-    val publishedAt: String
-)
