@@ -35,17 +35,15 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist-out | Out-Null
           Compress-Archive -Path "desktop/build/compose/binaries/main/app/BuildBox/*" -DestinationPath "dist-out/BuildBox-Windows-Portable.zip" -Force
 
-      - name: Build Windows Installer (.exe)
-        continue-on-error: true
-        run: gradle :desktop:packageExe --no-daemon --stacktrace
-
-      - name: Collect Installer if Built
+      - name: Build Custom Inno Setup Installer (.exe)
         shell: pwsh
         run: |
-          $exe = Get-ChildItem -Path "desktop/build/compose/binaries/main/exe" -Filter "*.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($exe) {
-            Copy-Item $exe.FullName -Destination "dist-out/$($exe.Name)" -Force
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
           }
+          $ver = "2.0.${{ github.run_number }}"
+          & $iscc "/DAppVersion=$ver" "installer\buildbox-installer.iss"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -61,4 +59,4 @@ jobs:
         run: |
           $TAG = "v2.0.${{ github.run_number }}-win"
           $files = Get-ChildItem -Path "dist-out" | ForEach-Object { $_.FullName }
-          gh release create $TAG $files --title "BuildBox Windows $TAG" --notes "BuildBox Windows Release #${{ github.run_number }}" || $true
+          gh release create $TAG $files --title "BuildBox Windows $TAG" --notes "BuildBox Desktop v2.0.${{ github.run_number }} (Custom Installer + Portable ZIP)" || $true

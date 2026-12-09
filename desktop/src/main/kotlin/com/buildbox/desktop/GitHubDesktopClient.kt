@@ -300,9 +300,9 @@ class GitHubDesktopClient {
                 val batText = buildString {
                     appendLine("@echo off")
                     appendLine("timeout /t 2 /nobreak >nul")
-                    appendLine("powershell -NoProfile -Command "Expand-Archive -Path '${downloadedFile.absolutePath}' -DestinationPath '$targetDir' -Force"")
-                    appendLine("start "" "$exePath"")
-                    appendLine("del "%~f0"")
+                    appendLine("powershell -NoProfile -Command \"Expand-Archive -Path '${downloadedFile.absolutePath}' -DestinationPath '$targetDir' -Force\"")
+                    appendLine("start \"\" \"$exePath\"")
+                    appendLine("del \"%~f0\"")
                 }
                 script.writeText(batText, Charsets.UTF_8)
                 ProcessBuilder("cmd", "/c", "start", "", "/min", script.absolutePath).start()
