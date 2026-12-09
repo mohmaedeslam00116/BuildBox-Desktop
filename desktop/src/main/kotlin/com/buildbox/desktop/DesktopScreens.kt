@@ -6,6 +6,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -55,8 +56,10 @@ fun ConnectGitHubDesktopScreen(
     }
 
     AmbientGlowBackground {
+        val loginScroll = rememberScrollState()
+        Box(modifier = Modifier.fillMaxSize()) {
         Box(
-            modifier = Modifier.fillMaxSize().padding(32.dp),
+            modifier = Modifier.fillMaxSize().verticalScroll(loginScroll).padding(32.dp),
             contentAlignment = Alignment.Center
         ) {
             Surface(
@@ -275,12 +278,11 @@ fun ConnectGitHubDesktopScreen(
                                     Text("إنشاء رمز Token جاهز من GitHub بنقرة واحدة", fontSize = 12.sp)
                                 }
 
-                                OutlinedTextField(
+                                DesktopTextField(
                                     value = tokenInput,
                                     onValueChange = onTokenChange,
                                     modifier = Modifier.fillMaxWidth(),
-                                    label = { Text("ألصق رمز GitHub Token هنا") },
-                                    singleLine = true,
+                                    label = "ألصق رمز GitHub Token هنا",
                                     visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
                                     trailingIcon = {
                                         IconButton(onClick = { showToken = !showToken }) {
@@ -320,6 +322,12 @@ fun ConnectGitHubDesktopScreen(
                     }
                 }
             }
+        }
+            VerticalScrollbar(
+                adapter = rememberScrollbarAdapter(loginScroll),
+                style = desktopScrollbarStyle(),
+                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 12.dp, horizontal = 4.dp)
+            )
         }
     }
 }
@@ -396,10 +404,12 @@ fun HomeUploadTab(
 
         Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             // Left Form Panel
-            AnimatedBuildBoxCard(modifier = Modifier.weight(1.2f).fillMaxHeight()) {
+            AnimatedBuildBoxCard(modifier = Modifier.weight(1.25f).fillMaxHeight()) {
+                val formScroll = rememberScrollState()
+                Box(modifier = Modifier.fillMaxSize()) {
                 Column(
-                    modifier = Modifier.padding(24.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(18.dp)
+                    modifier = Modifier.fillMaxSize().verticalScroll(formScroll).padding(start = 24.dp, top = 22.dp, bottom = 24.dp, end = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Text("1. اختيار ملفات المشروع (.zip أو مجلد)", color = DesktopColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
 
@@ -429,34 +439,35 @@ fun HomeUploadTab(
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = selectedPath,
-                            onValueChange = { selectedPath = it },
+                    DesktopTextField(
+                        value = selectedPath,
+                        onValueChange = { selectedPath = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = "مسار ملف ZIP أو مجلد المشروع"
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        DesktopOutlinedButton(
+                            text = "اختيار ملف ZIP",
+                            icon = Icons.Default.FolderZip,
                             modifier = Modifier.weight(1f),
-                            label = { Text("مسار ملف ZIP أو مجلد المشروع") },
-                            singleLine = true
+                            onClick = {
+                                onPickFile()?.let {
+                                    selectedPath = it.absolutePath
+                                    if (repoName.isBlank()) repoName = sanitizeRepoName(it.nameWithoutExtension)
+                                }
+                            }
                         )
-                        OutlinedButton(onClick = {
-                            onPickFile()?.let {
-                                selectedPath = it.absolutePath
-                                if (repoName.isBlank()) repoName = sanitizeRepoName(it.nameWithoutExtension)
+                        DesktopOutlinedButton(
+                            text = "اختيار مجلد المشروع",
+                            icon = Icons.Default.FolderOpen,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                onPickFolder()?.let {
+                                    selectedPath = it.absolutePath
+                                    if (repoName.isBlank()) repoName = sanitizeRepoName(it.name)
+                                }
                             }
-                        }) {
-                            Icon(Icons.Default.FolderZip, null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("ملف ZIP")
-                        }
-                        OutlinedButton(onClick = {
-                            onPickFolder()?.let {
-                                selectedPath = it.absolutePath
-                                if (repoName.isBlank()) repoName = sanitizeRepoName(it.name)
-                            }
-                        }) {
-                            Icon(Icons.Default.FolderOpen, null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("مجلد")
-                        }
+                        )
                     }
 
                     AnimatedVisibility(visible = selectedFile != null) {
@@ -487,12 +498,11 @@ fun HomeUploadTab(
                     Text("2. إعدادات المستودع على GitHub", color = DesktopColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
 
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
+                        DesktopTextField(
                             value = repoName,
                             onValueChange = { repoName = it },
                             modifier = Modifier.weight(1f),
-                            label = { Text("اسم المستودع (بالإنجليزية)") },
-                            singleLine = true
+                            label = "اسم المستودع (بالإنجليزية)"
                         )
                         FilterChip(
                             selected = isPrivate,
@@ -524,12 +534,23 @@ fun HomeUploadTab(
 
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         BuildOutputType.entries.forEach { type ->
+                            val typeIcon = when (type) {
+                                BuildOutputType.ANDROID_APK -> Icons.Default.PhoneAndroid
+                                BuildOutputType.WINDOWS_APP -> Icons.Default.DesktopWindows
+                                BuildOutputType.WEB_PAGES -> Icons.Default.Language
+                            }
                             AnimatedBuildBoxCard(
                                 selected = outputType == type,
                                 modifier = Modifier.weight(1f),
                                 onClick = { outputType = type }
                             ) {
-                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Icon(
+                                        typeIcon,
+                                        contentDescription = null,
+                                        tint = if (outputType == type) DesktopColors.BrandTealLight else DesktopColors.TextSecondary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                     Text(type.label, color = DesktopColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                     Text(type.subtitle, color = DesktopColors.TextSecondary, fontSize = 11.sp, lineHeight = 15.sp)
                                 }
@@ -600,6 +621,12 @@ fun HomeUploadTab(
                         }
                     )
                 }
+                VerticalScrollbar(
+                    adapter = rememberScrollbarAdapter(formScroll),
+                    style = desktopScrollbarStyle(),
+                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 12.dp, horizontal = 6.dp)
+                )
+                }
             }
 
             // Right Live Console Panel
@@ -650,7 +677,14 @@ fun HomeUploadTab(
                                 fontSize = 12.sp
                             )
                         } else {
-                            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val logListState = rememberLazyListState()
+                            LaunchedEffect(uploadLogs.size) {
+                                if (uploadLogs.isNotEmpty()) {
+                                    logListState.animateScrollToItem(uploadLogs.lastIndex)
+                                }
+                            }
+                            Box(modifier = Modifier.fillMaxSize()) {
+                            LazyColumn(state = logListState, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize().padding(end = 12.dp)) {
                                 items(uploadLogs) { line ->
                                     Text(
                                         text = "• $line",
@@ -659,6 +693,12 @@ fun HomeUploadTab(
                                         fontFamily = FontFamily.Monospace
                                     )
                                 }
+                            }
+                            VerticalScrollbar(
+                                adapter = rememberScrollbarAdapter(logListState),
+                                style = desktopScrollbarStyle(),
+                                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight()
+                            )
                             }
                         }
                     }
@@ -683,10 +723,18 @@ fun ReposTab(
 ) {
     val scope = rememberCoroutineScope()
     var search by remember { mutableStateOf("") }
+    var repoFilter by remember { mutableStateOf("ALL") }
     var updatingRepoName by remember { mutableStateOf<String?>(null) }
 
-    val filtered = repos.filter {
-        search.isBlank() || it.name.contains(search, ignoreCase = true) || it.description.contains(search, ignoreCase = true)
+    val filtered = repos.filter { repo ->
+        val matchesSearch = search.isBlank() || repo.name.contains(search, ignoreCase = true) || repo.description.contains(search, ignoreCase = true)
+        val matchesFilter = when (repoFilter) {
+            "PRIVATE" -> repo.isPrivate
+            "PUBLIC" -> !repo.isPrivate
+            "PAGES" -> repo.hasPages
+            else -> true
+        }
+        matchesSearch && matchesFilter
     }
 
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -709,19 +757,47 @@ fun ReposTab(
             }
         }
 
-        OutlinedTextField(
-            value = search,
-            onValueChange = { search = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("ابحث في مستودعاتك...") },
-            leadingIcon = { Icon(Icons.Default.Search, null) },
-            singleLine = true
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            DesktopTextField(
+                value = search,
+                onValueChange = { search = it },
+                modifier = Modifier.weight(1f),
+                label = "ابحث في مستودعاتك...",
+                leadingIcon = { Icon(Icons.Default.Search, null, tint = DesktopColors.TextSecondary) },
+                trailingIcon = if (search.isNotBlank()) {
+                    {
+                        IconButton(onClick = { search = "" }) {
+                            Icon(Icons.Default.Close, contentDescription = "مسح البحث", tint = DesktopColors.TextSecondary, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                } else null
+            )
+            val filters = listOf("ALL" to "الكل", "PRIVATE" to "خاص", "PUBLIC" to "عام", "PAGES" to "Pages")
+            filters.forEach { (key, label) ->
+                FilterChip(
+                    selected = repoFilter == key,
+                    onClick = { repoFilter = key },
+                    label = { Text(label, fontSize = 12.sp) }
+                )
+            }
+        }
 
         if (isLoading && repos.isEmpty()) {
             SkeletonListPlaceholder(count = 4)
+        } else if (filtered.isEmpty()) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                AnimatedBuildBoxCard(modifier = Modifier.widthIn(max = 420.dp)) {
+                    Column(modifier = Modifier.padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Icons.Default.SearchOff, null, tint = DesktopColors.TextSecondary, modifier = Modifier.size(40.dp))
+                        Text("لا توجد مستودعات مطابقة", color = DesktopColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("جرّب تغيير كلمة البحث أو إزالة الفلتر المحدد.", color = DesktopColors.TextSecondary, fontSize = 12.sp)
+                    }
+                }
+            }
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val reposListState = rememberLazyListState()
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(state = reposListState, verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize().padding(end = 14.dp)) {
                 items(filtered, key = { it.fullName }) { repo ->
                     val isSelected = selectedRepo?.fullName == repo.fullName
                     val isUpdatingThis = updatingRepoName == repo.fullName
@@ -819,9 +895,16 @@ fun ReposTab(
                                     Icon(Icons.Default.OpenInNew, "فتح في المتصفح", tint = DesktopColors.TextSecondary)
                                 }
                             }
+
                         }
                     }
                 }
+            }
+            VerticalScrollbar(
+                adapter = rememberScrollbarAdapter(reposListState),
+                style = desktopScrollbarStyle(),
+                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 4.dp)
+            )
             }
         }
     }
@@ -866,6 +949,29 @@ fun RunsAndLogsTab(
         loadRuns()
     }
 
+    LaunchedEffect(repo?.fullName, runs.any { it.status != "completed" }) {
+        if (repo != null && runs.any { it.status != "completed" }) {
+            while (true) {
+                delay(8000L)
+                client.listWorkflowRuns(token, repo.owner, repo.name).onSuccess { updated ->
+                    runs = updated
+                    selectedRun?.let { cur ->
+                        updated.firstOrNull { it.id == cur.id }?.let { fresh ->
+                            selectedRun = fresh
+                            steps = client.listRunSteps(token, repo.owner, repo.name, fresh.id)
+                            if (fresh.conclusion == "success" && artifacts.isEmpty()) {
+                                client.listArtifacts(token, repo.owner, repo.name, fresh.id).onSuccess { artifacts = it }
+                            } else if (fresh.conclusion == "failure" && analysis == null) {
+                                client.fetchRunLogText(token, repo.owner, repo.name, fresh.id)
+                                    .onSuccess { raw -> analysis = DesktopLogAnalyzer.analyze(raw, repo.name) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     if (repo == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             AnimatedBuildBoxCard(modifier = Modifier.widthIn(max = 440.dp)) {
@@ -901,7 +1007,9 @@ fun RunsAndLogsTab(
                             Text("لا توجد عمليات بناء مسجلة بعد.", color = DesktopColors.TextSecondary)
                         }
                     } else {
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val runsListState = rememberLazyListState()
+                        Box(modifier = Modifier.fillMaxSize()) {
+                        LazyColumn(state = runsListState, verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize().padding(end = 12.dp)) {
                             items(runs, key = { it.id }) { run ->
                                 val isSel = selectedRun?.id == run.id
                                 val isRunning = run.status != "completed"
@@ -958,14 +1066,22 @@ fun RunsAndLogsTab(
                                 }
                             }
                         }
+                        VerticalScrollbar(
+                            adapter = rememberScrollbarAdapter(runsListState),
+                            style = desktopScrollbarStyle(),
+                            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight()
+                        )
+                        }
                     }
                 }
             }
 
             // Right Run Details, Pipeline, AI Error Extractor & Artifacts
-            AnimatedBuildBoxCard(modifier = Modifier.weight(1.1f).fillMaxHeight()) {
+            AnimatedBuildBoxCard(modifier = Modifier.weight(1.15f).fillMaxHeight()) {
+                val runDetailScroll = rememberScrollState()
+                Box(modifier = Modifier.fillMaxSize()) {
                 Column(
-                    modifier = Modifier.padding(20.dp).verticalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxSize().verticalScroll(runDetailScroll).padding(start = 20.dp, top = 20.dp, bottom = 20.dp, end = 26.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     val run = selectedRun
@@ -1083,8 +1199,15 @@ fun RunsAndLogsTab(
                                     }
                                 }
                             }
+
                         }
                     }
+                }
+                VerticalScrollbar(
+                    adapter = rememberScrollbarAdapter(runDetailScroll),
+                    style = desktopScrollbarStyle(),
+                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 10.dp, horizontal = 6.dp)
+                )
                 }
             }
         }
@@ -1124,8 +1247,10 @@ fun PagesTab(
 
     val publishedRepos = remember(repos) { repos.filter { it.hasPages } }
 
+    val pagesScroll = rememberScrollState()
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        modifier = Modifier.fillMaxSize().verticalScroll(pagesScroll).padding(end = 16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         Column {
@@ -1135,34 +1260,29 @@ fun PagesTab(
 
         AnimatedBuildBoxCard {
             Column(modifier = Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(
-                        value = siteRepoName,
-                        onValueChange = { siteRepoName = it },
-                        modifier = Modifier.weight(1f),
-                        label = { Text("اسم مستودع الموقع") },
-                        singleLine = true
-                    )
-                    OutlinedTextField(
+                DesktopTextField(
+                    value = siteRepoName,
+                    onValueChange = { siteRepoName = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "اسم مستودع الموقع"
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    DesktopTextField(
                         value = siteFolder,
                         onValueChange = { siteFolder = it },
-                        modifier = Modifier.weight(1.4f),
-                        label = { Text("مسار مجلد الموقع أو ZIP") },
-                        singleLine = true
+                        modifier = Modifier.weight(1f),
+                        label = "مسار مجلد الموقع أو ZIP"
                     )
-                    OutlinedButton(
+                    DesktopOutlinedButton(
+                        text = "اختيار مجلد",
+                        icon = Icons.Default.FolderOpen,
                         onClick = {
                             onPickFolder()?.let {
                                 siteFolder = it.absolutePath
                                 if (siteRepoName.isBlank()) siteRepoName = sanitizeRepoName(it.name)
                             }
-                        },
-                        modifier = Modifier.height(54.dp)
-                    ) {
-                        Icon(Icons.Default.FolderOpen, null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("اختيار مجلد")
-                    }
+                        }
+                    )
                 }
 
                 if (previewUrl.isNotBlank()) {
@@ -1255,6 +1375,12 @@ fun PagesTab(
             }
         }
     }
+    VerticalScrollbar(
+        adapter = rememberScrollbarAdapter(pagesScroll),
+        style = desktopScrollbarStyle(),
+        modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 4.dp)
+    )
+    }
 }
 
 @Composable
@@ -1281,8 +1407,10 @@ fun SettingsTab(
 ) {
     var showToken by remember { mutableStateOf(false) }
 
+    val settingsScroll = rememberScrollState()
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        modifier = Modifier.fillMaxSize().verticalScroll(settingsScroll).padding(end = 16.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         Text("الإعدادات", color = DesktopColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
@@ -1308,12 +1436,11 @@ fun SettingsTab(
                     }
                 }
 
-                OutlinedTextField(
+                DesktopTextField(
                     value = tokenInput,
                     onValueChange = onTokenChange,
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("GitHub Personal Access Token") },
-                    singleLine = true,
+                    label = "GitHub Personal Access Token",
                     visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
                         IconButton(onClick = { showToken = !showToken }) {
@@ -1323,13 +1450,12 @@ fun SettingsTab(
                 )
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
+                    DesktopTextField(
                         value = downloadsDir,
                         onValueChange = {},
                         readOnly = true,
                         modifier = Modifier.weight(1f),
-                        label = { Text("مجلد حفظ ملفات APK / Windows EXE") },
-                        singleLine = true
+                        label = "مجلد حفظ ملفات APK / Windows EXE"
                     )
                     OutlinedButton(onClick = { onPickFolder()?.let { onPickDownloadsDir(it.absolutePath) } }) {
                         Icon(Icons.Default.FolderOpen, null, modifier = Modifier.size(16.dp))
@@ -1352,12 +1478,11 @@ fun SettingsTab(
             Column(modifier = Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("تسجيل الدخول السريع عبر GitHub OAuth", color = DesktopColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
+                    DesktopTextField(
                         value = oauthClientIdInput,
                         onValueChange = onOAuthClientIdChange,
                         modifier = Modifier.weight(1f),
-                        label = { Text("OAuth Client ID") },
-                        singleLine = true
+                        label = "OAuth Client ID"
                     )
                     Button(
                         onClick = onStartOAuth,
@@ -1453,6 +1578,12 @@ fun SettingsTab(
                 }
             }
         }
+    }
+    VerticalScrollbar(
+        adapter = rememberScrollbarAdapter(settingsScroll),
+        style = desktopScrollbarStyle(),
+        modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 4.dp)
+    )
     }
 }
 

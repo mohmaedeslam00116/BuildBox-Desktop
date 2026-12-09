@@ -3,6 +3,7 @@ package com.buildbox.desktop
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollbarStyle
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -21,6 +22,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -132,6 +135,7 @@ fun AnimatedGradientButton(
                     listOf(DesktopColors.SurfaceVariant, DesktopColors.SurfaceVariant)
                 )
             )
+            .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
             .hoverable(interaction)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 20.dp),
@@ -190,7 +194,7 @@ fun AnimatedBuildBoxCard(
     Surface(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
-            .then(if (onClick != null) Modifier.hoverable(interaction).clickable(onClick = onClick) else Modifier),
+            .then(if (onClick != null) Modifier.pointerHoverIcon(PointerIcon.Hand).hoverable(interaction).clickable(onClick = onClick) else Modifier),
         color = containerColor,
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
@@ -381,3 +385,81 @@ fun ToastHostOverlay(
 }
 
 private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
+
+@Composable
+fun desktopScrollbarStyle(): ScrollbarStyle {
+    return ScrollbarStyle(
+        minimalHeight = 28.dp,
+        thickness = 8.dp,
+        shape = RoundedCornerShape(4.dp),
+        hoverDurationMillis = 300,
+        unhoverColor = DesktopColors.Border.copy(alpha = 0.85f),
+        hoverColor = DesktopColors.BrandIndigoLight
+    )
+}
+
+@Composable
+fun DesktopTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    readOnly: Boolean = false,
+    singleLine: Boolean = true,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        readOnly = readOnly,
+        singleLine = singleLine,
+        label = { Text(label, fontSize = 12.sp) },
+        leadingIcon = leadingIcon,
+        trailingIcon = trailingIcon,
+        visualTransformation = visualTransformation,
+        shape = RoundedCornerShape(12.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = DesktopColors.Background,
+            unfocusedContainerColor = DesktopColors.Background.copy(alpha = 0.85f),
+            focusedBorderColor = DesktopColors.BrandIndigoLight,
+            unfocusedBorderColor = DesktopColors.Border,
+            focusedLabelColor = DesktopColors.BrandIndigoLight,
+            unfocusedLabelColor = DesktopColors.TextSecondary,
+            focusedTextColor = DesktopColors.TextPrimary,
+            unfocusedTextColor = DesktopColors.TextPrimary,
+            cursorColor = DesktopColors.BrandTealLight
+        ),
+        modifier = modifier
+    )
+}
+
+@Composable
+fun DesktopOutlinedButton(
+    text: String,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, DesktopColors.Border),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = DesktopColors.SurfaceVariant.copy(alpha = 0.55f),
+            contentColor = DesktopColors.TextPrimary
+        ),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        modifier = modifier.height(44.dp).pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = DesktopColors.BrandTealLight)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    }
+}

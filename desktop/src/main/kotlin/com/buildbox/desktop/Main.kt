@@ -23,7 +23,16 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
+import androidx.compose.foundation.window.WindowDraggableArea
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import kotlinx.coroutines.delay
@@ -44,7 +53,7 @@ fun main() = application {
     }
 
     val windowState = rememberWindowState(
-        size = DpSize(1360.dp, 860.dp),
+        size = DpSize(1240.dp, 780.dp),
         position = WindowPosition(Alignment.Center)
     )
 
@@ -55,8 +64,33 @@ fun main() = application {
         onCloseRequest = ::exitApplication,
         state = windowState,
         title = "BuildBox Desktop — مصنع التطبيقات والمواقع",
-        icon = logoPainter
+        icon = logoPainter,
+        undecorated = true,
+        transparent = true
     ) {
+        LaunchedEffect(Unit) { window.minimumSize = java.awt.Dimension(1024, 680) }
+        var isMaximized by remember { mutableStateOf(false) }
+        var savedBounds by remember { mutableStateOf<java.awt.Rectangle?>(null) }
+        fun toggleMaximize() {
+            if (!isMaximized) {
+                savedBounds = window.bounds
+                val gc = window.graphicsConfiguration
+                val bounds = gc.bounds
+                val insets = Toolkit.getDefaultToolkit().getScreenInsets(gc)
+                window.setBounds(
+                    bounds.x + insets.left,
+                    bounds.y + insets.top,
+                    bounds.width - insets.left - insets.right,
+                    bounds.height - insets.top - insets.bottom
+                )
+                isMaximized = true
+            } else {
+                savedBounds?.let { window.bounds = it }
+                isMaximized = false
+            }
+        }
+        val winShape = if (isMaximized) RoundedCornerShape(0.dp) else RoundedCornerShape(14.dp)
+
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             MaterialTheme(
                 colorScheme = darkColorScheme(
@@ -71,7 +105,88 @@ fun main() = application {
                     error = DesktopColors.ErrorRed
                 )
             ) {
-                BuildBoxDesktopApp()
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    shape = winShape,
+                    color = DesktopColors.Background,
+                    border = if (isMaximized) null else BorderStroke(1.dp, DesktopColors.Border)
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        // Custom Sleek Frameless Desktop Title Bar
+                        @OptIn(ExperimentalFoundationApi::class)
+                        WindowDraggableArea(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(42.dp)
+                                    .background(DesktopColors.Surface)
+                                    .combinedClickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = {},
+                                        onDoubleClick = { toggleMaximize() }
+                                    )
+                                    .padding(horizontal = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    BuildBoxLogoTile(size = 22.dp, cornerRadius = 6.dp)
+                                    Text(
+                                        "BuildBox Desktop",
+                                        color = DesktopColors.TextPrimary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.5.sp
+                                    )
+                                    Surface(
+                                        color = DesktopColors.SurfaceVariant,
+                                        shape = RoundedCornerShape(999.dp),
+                                        border = BorderStroke(1.dp, DesktopColors.Border)
+                                    ) {
+                                        Text(
+                                            "v${BuildDesktopConfig.APP_VERSION}",
+                                            color = DesktopColors.BrandTealLight,
+                                            fontSize = 10.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    WindowControlIcon(
+                                        icon = Icons.Default.Minimize,
+                                        hoverBg = DesktopColors.SurfaceVariant,
+                                        hoverTint = DesktopColors.TextPrimary,
+                                        onClick = { windowState.isMinimized = true }
+                                    )
+                                    WindowControlIcon(
+                                        icon = if (isMaximized) Icons.Default.FilterNone else Icons.Default.CropSquare,
+                                        hoverBg = DesktopColors.SurfaceVariant,
+                                        hoverTint = DesktopColors.TextPrimary,
+                                        onClick = { toggleMaximize() }
+                                    )
+                                    WindowControlIcon(
+                                        icon = Icons.Default.Close,
+                                        hoverBg = DesktopColors.ErrorRed,
+                                        hoverTint = Color.White,
+                                        onClick = ::exitApplication
+                                    )
+                                }
+                            }
+                        }
+                        HorizontalDivider(color = DesktopColors.Border, thickness = 1.dp)
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            BuildBoxDesktopApp()
+                        }
+                    }
+                }
             }
         }
     }
@@ -637,6 +752,7 @@ private fun SidebarNavItem(
                 if (selected) Modifier.border(1.dp, DesktopColors.BrandIndigoLight.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
                 else Modifier
             )
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -687,5 +803,31 @@ private fun openUrlInBrowser(url: String) {
             Desktop.getDesktop().browse(URI(url))
         }
     } catch (_: Exception) {
+    }
+}
+
+@Composable
+private fun WindowControlIcon(
+    icon: ImageVector,
+    hoverBg: Color,
+    hoverTint: Color,
+    onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val isHovered by interaction.collectIsHoveredAsState()
+    val bg by animateColorAsState(if (isHovered) hoverBg else Color.Transparent, tween(120))
+    val tint by animateColorAsState(if (isHovered) hoverTint else DesktopColors.TextSecondary, tween(120))
+
+    Box(
+        modifier = Modifier
+            .size(28.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(bg)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .hoverable(interaction)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(14.dp))
     }
 }
