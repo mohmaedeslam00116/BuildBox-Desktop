@@ -152,6 +152,170 @@ class GitHubDesktopClient {
         }
     }
 
+
+    suspend fun checkForUpdates(
+        token: String?,
+        repoFullName: String = BuildDesktopConfig.UPDATE_REPO
+    ): Result<AppReleaseInfo?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val builder = Request.Builder()
+                .url("https://api.github.com/repos/$repoFullName/releases/latest")
+                .header("Accept", "application/vnd.github+json")
+                .header("X-GitHub-Api-Version", "2022-11-28")
+                .header("User-Agent", "BuildBox-Desktop/${BuildDesktopConfig.APP_VERSION}")
+                .get()
+            if (!token.isNullOrBlank()) {
+                builder.header("Authorization", "Bearer $token")
+            }
+            client.newCall(builder.build()).execute().use { resp ->
+                if (resp.code == 404) return@runCatching null
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    error("تعذر فحص التحديثات (${resp.code}): ${extractApiMessage(body)}")
+                }
+                val o = JSONObject(body)
+                val tag = o.optString("tag_name", "")
+                val cleanVer = normalizeVersion(tag)
+                val assets = o.optJSONArray("assets") ?: JSONArray()
+                var zipUrl: String? = null
+                var zipName: String? = null
+                var exeUrl: String? = null
+                var exeName: String? = null
+                for (i in 0 until assets.length()) {
+                    val a = assets.getJSONObject(i)
+                    val name = a.optString("name", "")
+                    val dlUrl = a.optString("browser_download_url", "")
+                    if (name.endsWith(".exe", ignoreCase = true) && exeUrl == null) {
+                        exeUrl = dlUrl
+                        exeName = name
+                    } else if (name.endsWith(".zip", ignoreCase = true) && zipUrl == null) {
+                        zipUrl = dlUrl
+                        zipName = name
+                    }
+                }
+                AppReleaseInfo(
+                    tagName = tag,
+                    version = cleanVer,
+                    notes = o.optString("body", ""),
+                    htmlUrl = o.optString("html_url", "https://github.com/$repoFullName/releases"),
+                    portableZipUrl = zipUrl,
+                    portableZipName = zipName,
+                    installerExeUrl = exeUrl,
+                    installerExeName = exeName,
+                    publishedAt = o.optString("published_at", "").take(10)
+                )
+            }
+        }
+    }
+
+    fun isNewerVersion(remoteVersion: String, currentVersion: String = BuildDesktopConfig.APP_VERSION): Boolean {
+        val rParts = normalizeVersion(remoteVersion).split(".").map { it.toIntOrNull() ?: 0 }
+        val cParts = normalizeVersion(currentVersion).split(".").map { it.toIntOrNull() ?: 0 }
+        val maxLen = maxOf(rParts.size, cParts.size)
+        for (i in 0 until maxLen) {
+            val r = rParts.getOrElse(i) { 0 }
+            val c = cParts.getOrElse(i) { 0 }
+            if (r > c) return true
+            if (r < c) return false
+        }
+        return false
+    }
+
+    private fun normalizeVersion(raw: String): String {
+        return raw.trim()
+            .removePrefix("v")
+            .removePrefix("V")
+            .substringBefore("-")
+            .replace(Regex("[^0-9.]"), "")
+            .ifBlank { "0.0.0" }
+    }
+
+    suspend fun downloadUpdateAsset(
+        downloadUrl: String,
+        fileName: String,
+        token: String?,
+        onProgress: (Int) -> Unit
+    ): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val updateDir = File(System.getProperty("java.io.tmpdir"), "BuildBoxUpdate")
+            updateDir.mkdirs()
+            val outFile = File(updateDir, fileName)
+            val builder = Request.Builder()
+                .url(downloadUrl)
+                .header("Accept", "application/octet-stream")
+                .header("User-Agent", "BuildBox-Desktop/${BuildDesktopConfig.APP_VERSION}")
+                .get()
+            if (!token.isNullOrBlank()) {
+                builder.header("Authorization", "Bearer $token")
+            }
+            client.newCall(builder.build()).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    error("فشل تحميل التحديث (${resp.code})")
+                }
+                val body = resp.body ?: error("ملف التحديث فارغ")
+                val total = body.contentLength()
+                var downloaded = 0L
+                val buf = ByteArray(8192)
+                body.byteStream().use { input ->
+                    FileOutputStream(outFile).use { fos ->
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read == -1) break
+                            fos.write(buf, 0, read)
+                            downloaded += read
+                            if (total > 0) {
+                                onProgress(((downloaded * 100) / total).toInt().coerceIn(0, 100))
+                            }
+                        }
+                    }
+                }
+            }
+            onProgress(100)
+            outFile
+        }
+    }
+
+    fun launchUpdateAndExit(downloadedFile: File, onFallbackOpenDir: (File) -> Unit) {
+        val isWindows = System.getProperty("os.name").orEmpty().contains("Windows", ignoreCase = true)
+        if (!isWindows) {
+            onFallbackOpenDir(downloadedFile.parentFile)
+            return
+        }
+        if (downloadedFile.name.endsWith(".exe", ignoreCase = true)) {
+            ProcessBuilder(downloadedFile.absolutePath).start()
+            kotlin.system.exitProcess(0)
+        } else {
+            val appExe = detectPackagedExeDir()
+            if (appExe != null) {
+                val script = File(downloadedFile.parentFile, "apply_update.bat")
+                val targetDir = appExe.parentFile.absolutePath
+                val exePath = appExe.absolutePath
+                val batText = buildString {
+                    appendLine("@echo off")
+                    appendLine("timeout /t 2 /nobreak >nul")
+                    appendLine("powershell -NoProfile -Command "Expand-Archive -Path '${downloadedFile.absolutePath}' -DestinationPath '$targetDir' -Force"")
+                    appendLine("start "" "$exePath"")
+                    appendLine("del "%~f0"")
+                }
+                script.writeText(batText, Charsets.UTF_8)
+                ProcessBuilder("cmd", "/c", "start", "", "/min", script.absolutePath).start()
+                kotlin.system.exitProcess(0)
+            } else {
+                onFallbackOpenDir(downloadedFile.parentFile)
+            }
+        }
+    }
+
+    private fun detectPackagedExeDir(): File? {
+        val candidates = listOfNotNull(
+            ProcessHandle.current().info().command().orElse(null)?.let { File(it) },
+            File(System.getProperty("user.dir"), "BuildBox.exe")
+        )
+        return candidates.firstOrNull {
+            it.exists() && it.name.equals("BuildBox.exe", ignoreCase = true)
+        }
+    }
+
     suspend fun verifyToken(token: String): Result<UserProfile> = withContext(Dispatchers.IO) {
         runCatching {
             val req = requestBuilder("https://api.github.com/user", token).get().build()

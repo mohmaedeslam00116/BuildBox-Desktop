@@ -45,6 +45,7 @@ compose.desktop {
             )
 
             windows {
+                iconFile.set(project.file("src/main/resources/buildbox.ico"))
                 menuGroup = "BuildBox"
                 upgradeUuid = "8f4b7e3a-2d9c-4b5e-9a1f-6c3d8e7a9b01"
                 perUserInstall = true
@@ -58,7 +59,10 @@ val generatedConfigDir = layout.buildDirectory.dir("generated/source/buildbox/ma
 val generateDesktopConfig by tasks.registering {
     val outDir = generatedConfigDir
     val clientId = System.getenv("GITHUB_OAUTH_CLIENT_ID").orEmpty()
+    val runNum = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
+    val appVersion = "2.0.$runNum"
     inputs.property("clientId", clientId)
+    inputs.property("appVersion", appVersion)
     outputs.dir(outDir)
     doLast {
         val pkgDir = outDir.get().asFile.resolve("com/buildbox/desktop")
@@ -69,6 +73,8 @@ val generateDesktopConfig by tasks.registering {
 
 object BuildDesktopConfig {
     const val OAUTH_CLIENT_ID: String = "$escaped"
+    const val APP_VERSION: String = "$appVersion"
+    const val UPDATE_REPO: String = "mohmaedeslam00116/BuildBox-Desktop"
 }
 """,
             Charsets.UTF_8

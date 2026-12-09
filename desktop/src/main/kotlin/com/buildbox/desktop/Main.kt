@@ -17,6 +17,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.res.loadImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontFamily
@@ -53,10 +57,14 @@ fun main() = application {
         position = WindowPosition(Alignment.Center)
     )
 
+    val logoBitmap = remember { loadBuildBoxLogo() }
+    val logoPainter = remember(logoBitmap) { logoBitmap?.let { BitmapPainter(it) } }
+
     Window(
         onCloseRequest = ::exitApplication,
         state = windowState,
-        title = "BuildBox Desktop — مصنع التطبيقات والمواقع"
+        title = "BuildBox Desktop — مصنع التطبيقات والمواقع",
+        icon = logoPainter
     ) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             MaterialTheme(
@@ -89,6 +97,9 @@ fun BuildBoxDesktopApp() {
         mutableStateOf(config.oauthClientId.ifBlank { BuildDesktopConfig.OAUTH_CLIENT_ID })
     }
     var oauthPrompt by remember { mutableStateOf<OAuthDevicePrompt?>(null) }
+    var availableUpdate by remember { mutableStateOf<AppReleaseInfo?>(null) }
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var updateProgress by remember { mutableStateOf<Int?>(null) }
     var profile by remember { mutableStateOf<UserProfile?>(null) }
     var repos by remember { mutableStateOf<List<RepoItem>>(emptyList()) }
     var selectedRepo by remember { mutableStateOf<RepoItem?>(null) }
@@ -96,7 +107,53 @@ fun BuildBoxDesktopApp() {
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isBusy by remember { mutableStateOf(false) }
 
+    fun performUpdateCheck(silent: Boolean) {
+        scope.launch {
+            isCheckingUpdate = true
+            client.checkForUpdates(config.token.ifBlank { null }).onSuccess { rel ->
+                if (rel != null && client.isNewerVersion(rel.version)) {
+                    availableUpdate = rel
+                    if (!silent) statusMessage = "يتوفر إصدار جديد: ${rel.tagName}"
+                } else {
+                    availableUpdate = null
+                    if (!silent) statusMessage = "أنت تستخدم أحدث إصدار (${BuildDesktopConfig.APP_VERSION})."
+                }
+            }.onFailure { err ->
+                if (!silent) statusMessage = err.message
+            }
+            isCheckingUpdate = false
+        }
+    }
+
+    fun installAvailableUpdate(rel: AppReleaseInfo) {
+        val url = rel.installerExeUrl ?: rel.portableZipUrl
+        val name = rel.installerExeName ?: rel.portableZipName
+        if (url == null || name == null) {
+            openUrlInBrowser(rel.htmlUrl)
+            return
+        }
+        scope.launch {
+            updateProgress = 0
+            statusMessage = "جاري تحميل التحديث $name..."
+            client.downloadUpdateAsset(url, name, config.token.ifBlank { null }) { pct ->
+                updateProgress = pct
+            }.onSuccess { file ->
+                updateProgress = null
+                client.launchUpdateAndExit(file) { dir ->
+                    statusMessage = "تم تحميل التحديث في: ${file.absolutePath}"
+                    try {
+                        if (Desktop.isDesktopSupported()) Desktop.getDesktop().open(dir)
+                    } catch (_: Exception) {}
+                }
+            }.onFailure { err ->
+                updateProgress = null
+                statusMessage = err.message
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
+        performUpdateCheck(silent = true)
         if (config.token.isNotBlank()) {
             isBusy = true
             client.verifyToken(config.token).onSuccess { p ->
@@ -110,8 +167,6 @@ fun BuildBoxDesktopApp() {
                 statusMessage = err.message
             }
             isBusy = false
-        } else {
-            selectedTab = DesktopTab.SETTINGS
         }
     }
 
@@ -133,6 +188,73 @@ fun BuildBoxDesktopApp() {
         }
     }
 
+    if (profile == null && config.token.isBlank() && !isBusy) {
+        ConnectGitHubDesktopScreen(
+            hasBuiltInOAuth = oauthClientIdInput.isNotBlank(),
+            oauthPrompt = oauthPrompt,
+            tokenInput = tokenInput,
+            onTokenChange = { tokenInput = it },
+            statusMessage = statusMessage,
+            onStartOAuth = {
+                val cid = oauthClientIdInput.trim()
+                if (cid.isBlank()) {
+                    statusMessage = "اضغط على «إنشاء Token جاهز» بالأسفل أو أضف OAUTH_CLIENT_ID في أسرار المستودع."
+                    return@ConnectGitHubDesktopScreen
+                }
+                scope.launch {
+                    isBusy = true
+                    client.startOAuthDeviceFlow(cid).onSuccess { prompt ->
+                        oauthPrompt = prompt
+                        copyToClipboard(prompt.userCode)
+                        openUrlInBrowser(prompt.verificationUri)
+                        statusMessage = "تم نسخ الرمز ${prompt.userCode} وفتح GitHub للموافقة..."
+                        client.pollOAuthDeviceToken(cid, prompt).onSuccess { newToken ->
+                            tokenInput = newToken
+                            oauthPrompt = null
+                            client.verifyToken(newToken).onSuccess { p ->
+                                profile = p
+                                config = config.copy(token = newToken, oauthClientId = cid)
+                                client.saveConfig(config)
+                                client.listRepos(newToken).onSuccess { list ->
+                                    repos = list
+                                    selectedRepo = list.firstOrNull()
+                                }
+                                statusMessage = "تم تسجيل الدخول بحساب @${p.login} بنجاح!"
+                                selectedTab = DesktopTab.HOME
+                            }
+                        }.onFailure { err ->
+                            oauthPrompt = null
+                            statusMessage = err.message
+                        }
+                    }.onFailure { err ->
+                        statusMessage = err.message
+                    }
+                    isBusy = false
+                }
+            },
+            onLoginWithToken = {
+                scope.launch {
+                    isBusy = true
+                    client.verifyToken(tokenInput.trim()).onSuccess { p ->
+                        profile = p
+                        config = config.copy(token = tokenInput.trim())
+                        client.saveConfig(config)
+                        client.listRepos(config.token).onSuccess { list ->
+                            repos = list
+                            selectedRepo = list.firstOrNull()
+                        }
+                        statusMessage = "تم تسجيل الدخول بحساب @${p.login} بنجاح!"
+                        selectedTab = DesktopTab.HOME
+                    }.onFailure { err ->
+                        statusMessage = err.message
+                    }
+                    isBusy = false
+                }
+            }
+        )
+        return
+    }
+
     Row(
         modifier = Modifier
             .fillMaxSize()
@@ -150,18 +272,23 @@ fun BuildBoxDesktopApp() {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.padding(vertical = 16.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(DesktopColors.BrandIndigo),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.RocketLaunch,
+                    val headerLogo = remember { loadBuildBoxLogo() }
+                    if (headerLogo != null) {
+                        androidx.compose.foundation.Image(
+                            bitmap = headerLogo,
                             contentDescription = "BuildBox",
-                            tint = Color.White
+                            modifier = Modifier.size(46.dp).clip(RoundedCornerShape(12.dp))
                         )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(DesktopColors.BrandIndigo),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.RocketLaunch, contentDescription = "BuildBox", tint = Color.White)
+                        }
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
@@ -267,6 +394,43 @@ fun BuildBoxDesktopApp() {
                 }
             }
 
+            availableUpdate?.let { rel ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(DesktopColors.BrandIndigo.copy(alpha = 0.25f))
+                        .padding(horizontal = 24.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = DesktopColors.BrandTealLight)
+                        Text(
+                            "يتوفر تحديث جديد (${rel.tagName}) — الإصدار الحالي ${BuildDesktopConfig.APP_VERSION}",
+                            color = DesktopColors.TextPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (updateProgress != null) {
+                            Text("جاري التحميل ${updateProgress}%", color = DesktopColors.BrandTealLight, fontSize = 12.sp)
+                        } else {
+                            Button(
+                                onClick = { installAvailableUpdate(rel) },
+                                colors = ButtonDefaults.buttonColors(containerColor = DesktopColors.BrandTeal),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                            ) {
+                                Text("تحديث الآن", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                            TextButton(onClick = { openUrlInBrowser(rel.htmlUrl) }) {
+                                Text("عرض الملاحظات", fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            }
+
             if (!statusMessage.isNullOrBlank()) {
                 Row(
                     modifier = Modifier
@@ -341,6 +505,11 @@ fun BuildBoxDesktopApp() {
                         oauthClientIdInput = oauthClientIdInput,
                         onOAuthClientIdChange = { oauthClientIdInput = it },
                         oauthPrompt = oauthPrompt,
+                        availableUpdate = availableUpdate,
+                        isCheckingUpdate = isCheckingUpdate,
+                        updateProgress = updateProgress,
+                        onCheckUpdates = { performUpdateCheck(silent = false) },
+                        onInstallUpdate = { installAvailableUpdate(it) },
                         onStartOAuth = {
                             val cid = oauthClientIdInput.trim()
                             if (cid.isBlank()) {
@@ -1248,6 +1417,11 @@ private fun SettingsTab(
     oauthClientIdInput: String,
     onOAuthClientIdChange: (String) -> Unit,
     oauthPrompt: OAuthDevicePrompt?,
+    availableUpdate: AppReleaseInfo?,
+    isCheckingUpdate: Boolean,
+    updateProgress: Int?,
+    onCheckUpdates: () -> Unit,
+    onInstallUpdate: (AppReleaseInfo) -> Unit,
     onStartOAuth: () -> Unit,
     downloadsDir: String,
     onPickDownloadsDir: (String) -> Unit,
@@ -1365,6 +1539,40 @@ private fun SettingsTab(
                 Spacer(Modifier.width(8.dp))
                 Text("حفظ والتحقق من الاتصال")
             }
+
+            HorizontalDivider(color = DesktopColors.Border, thickness = 1.dp)
+
+            Text("تحديثات التطبيق (${BuildDesktopConfig.UPDATE_REPO})", color = DesktopColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text("الإصدار الحالي: ${BuildDesktopConfig.APP_VERSION}", color = DesktopColors.TextSecondary, fontSize = 13.sp)
+                    if (availableUpdate != null) {
+                        Text("الإصدار الجديد المتاح: ${availableUpdate.tagName}", color = DesktopColors.BrandTealLight, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(onClick = onCheckUpdates, enabled = !isCheckingUpdate && updateProgress == null) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (isCheckingUpdate) "جاري الفحص..." else "التحقق من التحديثات")
+                    }
+                    if (availableUpdate != null) {
+                        Button(
+                            onClick = { onInstallUpdate(availableUpdate) },
+                            enabled = updateProgress == null,
+                            colors = ButtonDefaults.buttonColors(containerColor = DesktopColors.BrandTeal)
+                        ) {
+                            Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (updateProgress != null) "تحميل $updateProgress%" else "تثبيت التحديث")
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -1430,5 +1638,166 @@ private fun openUrlInBrowser(url: String) {
             Desktop.getDesktop().browse(URI(url))
         }
     } catch (_: Exception) {
+    }
+}
+
+
+@Composable
+private fun ConnectGitHubDesktopScreen(
+    hasBuiltInOAuth: Boolean,
+    oauthPrompt: OAuthDevicePrompt?,
+    tokenInput: String,
+    onTokenChange: (String) -> Unit,
+    statusMessage: String?,
+    onStartOAuth: () -> Unit,
+    onLoginWithToken: () -> Unit
+) {
+    var showPatInput by remember { mutableStateOf(!hasBuiltInOAuth) }
+    var showToken by remember { mutableStateOf(false) }
+    val logo = remember { loadBuildBoxLogo() }
+
+    Box(
+        modifier = Modifier.fillMaxSize().background(DesktopColors.Background),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            color = DesktopColors.Surface,
+            shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(1.dp, DesktopColors.Border),
+            modifier = Modifier.widthIn(max = 480.dp).padding(24.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(32.dp).verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                if (logo != null) {
+                    androidx.compose.foundation.Image(
+                        bitmap = logo,
+                        contentDescription = "BuildBox",
+                        modifier = Modifier.size(84.dp).clip(RoundedCornerShape(20.dp))
+                    )
+                }
+
+                Text(
+                    text = "BuildBox",
+                    color = DesktopColors.TextPrimary,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "سجّل الدخول عبر GitHub لبدء بناء تطبيقاتك ومواقعك",
+                    color = DesktopColors.TextSecondary,
+                    fontSize = 13.sp
+                )
+
+                if (hasBuiltInOAuth) {
+                    Button(
+                        onClick = onStartOAuth,
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color.White,
+                            contentColor = Color(0xFF0B1020)
+                        )
+                    ) {
+                        Icon(Icons.Default.Login, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text("تسجيل الدخول عبر GitHub", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    }
+                }
+
+                if (oauthPrompt != null) {
+                    Surface(
+                        color = DesktopColors.BrandIndigo.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, DesktopColors.BrandIndigoLight),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("أدخل هذا الرمز في صفحة GitHub:", color = DesktopColors.TextSecondary, fontSize = 12.sp)
+                            Text(
+                                oauthPrompt.userCode,
+                                color = DesktopColors.TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 24.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { copyToClipboard(oauthPrompt.userCode) }) {
+                                    Text("نسخ الرمز")
+                                }
+                                Button(onClick = { openUrlInBrowser(oauthPrompt.verificationUri) }) {
+                                    Text("فتح المتصفح")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                TextButton(onClick = { showPatInput = !showPatInput }) {
+                    Text(
+                        if (showPatInput) "إخفاء خيار Token المباشر" else "تسجيل الدخول برمز GitHub Token",
+                        color = DesktopColors.BrandIndigoLight,
+                        fontSize = 12.sp
+                    )
+                }
+
+                if (showPatInput) {
+                    OutlinedButton(
+                        onClick = {
+                            openUrlInBrowser("https://github.com/settings/tokens/new?scopes=repo,workflow&description=BuildBox-Desktop")
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("إنشاء رمز Token جاهز من GitHub بنقرة واحدة", fontSize = 12.sp)
+                    }
+
+                    OutlinedTextField(
+                        value = tokenInput,
+                        onValueChange = onTokenChange,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("ألصق رمز GitHub Token هنا") },
+                        singleLine = true,
+                        visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showToken = !showToken }) {
+                                Icon(if (showToken) Icons.Default.VisibilityOff else Icons.Default.Visibility, null)
+                            }
+                        }
+                    )
+
+                    Button(
+                        onClick = onLoginWithToken,
+                        enabled = tokenInput.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = DesktopColors.BrandIndigo)
+                    ) {
+                        Text("دخول إلى BuildBox", fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                if (!statusMessage.isNullOrBlank()) {
+                    Text(statusMessage, color = DesktopColors.WarningAmber, fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+private fun loadBuildBoxLogo(): ImageBitmap? {
+    return try {
+        Thread.currentThread().contextClassLoader
+            ?.getResourceAsStream("buildbox_logo.png")
+            ?.use { loadImageBitmap(it) }
+    } catch (_: Exception) {
+        null
     }
 }

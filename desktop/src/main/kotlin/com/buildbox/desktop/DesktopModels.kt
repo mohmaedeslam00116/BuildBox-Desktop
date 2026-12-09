@@ -204,3 +204,15 @@ object DesktopLogAnalyzer {
         )
     }
 }
+
+data class AppReleaseInfo(
+    val tagName: String,
+    val version: String,
+    val notes: String,
+    val htmlUrl: String,
+    val portableZipUrl: String?,
+    val portableZipName: String?,
+    val installerExeUrl: String?,
+    val installerExeName: String?,
+    val publishedAt: String
+)
