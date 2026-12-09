@@ -58,7 +58,7 @@ compose.desktop {
 val generatedConfigDir = layout.buildDirectory.dir("generated/source/buildbox/main")
 val generateDesktopConfig by tasks.registering {
     val outDir = generatedConfigDir
-    val clientId = System.getenv("GITHUB_OAUTH_CLIENT_ID").orEmpty()
+    val clientId = System.getenv("GITHUB_OAUTH_CLIENT_ID").orEmpty().trim()
     val runNum = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
     val appVersion = "2.0.$runNum"
     inputs.property("clientId", clientId)
@@ -67,7 +67,7 @@ val generateDesktopConfig by tasks.registering {
     doLast {
         val pkgDir = outDir.get().asFile.resolve("com/buildbox/desktop")
         pkgDir.mkdirs()
-        val escaped = clientId.replace("\\", "\\\\").replace("\"", "\\\"")
+        val escaped = clientId.replace("\r", "").replace("\n", "").replace("\\", "\\\\").replace("\"", "\\\"")
         pkgDir.resolve("BuildDesktopConfig.kt").writeText(
             """package com.buildbox.desktop
 
