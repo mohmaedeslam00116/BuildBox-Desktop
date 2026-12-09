@@ -1,0 +1,809 @@
+package com.buildbox.desktop
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.util.Base64
+import java.util.concurrent.TimeUnit
+import java.util.zip.ZipInputStream
+
+class GitHubDesktopClient {
+
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .writeTimeout(90, TimeUnit.SECONDS)
+        .build()
+
+    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+    private val configFile = File(System.getProperty("user.home"), ".buildbox/config.json")
+
+    fun loadConfig(): DesktopConfig {
+        return try {
+            if (!configFile.exists()) {
+                DesktopConfig(downloadsDir = defaultDownloadsDir().absolutePath)
+            } else {
+                val obj = JSONObject(configFile.readText(Charsets.UTF_8))
+                DesktopConfig(
+                    token = obj.optString("token", ""),
+                    oauthClientId = obj.optString("oauthClientId", ""),
+                    lastRepoFullName = obj.optString("lastRepoFullName", ""),
+                    downloadsDir = obj.optString("downloadsDir", defaultDownloadsDir().absolutePath)
+                        .ifBlank { defaultDownloadsDir().absolutePath }
+                )
+            }
+        } catch (_: Exception) {
+            DesktopConfig(downloadsDir = defaultDownloadsDir().absolutePath)
+        }
+    }
+
+    fun saveConfig(config: DesktopConfig) {
+        configFile.parentFile?.mkdirs()
+        val obj = JSONObject().apply {
+            put("token", config.token)
+            put("oauthClientId", config.oauthClientId)
+            put("lastRepoFullName", config.lastRepoFullName)
+            put("downloadsDir", config.downloadsDir)
+        }
+        configFile.writeText(obj.toString(2), Charsets.UTF_8)
+    }
+
+    fun defaultDownloadsDir(): File {
+        val dir = File(System.getProperty("user.home"), "Downloads/BuildBox")
+        dir.mkdirs()
+        return dir
+    }
+
+    private fun requestBuilder(url: String, token: String): Request.Builder {
+        return Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $token")
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .header("User-Agent", "BuildBox-Desktop/2.0.0")
+    }
+
+
+    suspend fun startOAuthDeviceFlow(
+        clientId: String,
+        scopes: String = "repo workflow"
+    ): Result<OAuthDevicePrompt> = withContext(Dispatchers.IO) {
+        runCatching {
+            val form = FormBody.Builder()
+                .add("client_id", clientId.trim())
+                .add("scope", scopes)
+                .build()
+            val req = Request.Builder()
+                .url("https://github.com/login/device/code")
+                .header("Accept", "application/json")
+                .header("User-Agent", "BuildBox-Desktop/2.0.0")
+                .post(form)
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    error("فشل بدء OAuth (${resp.code}): ${extractApiMessage(body)}")
+                }
+                val o = JSONObject(body)
+                if (o.has("error")) {
+                    error(o.optString("error_description", o.getString("error")))
+                }
+                OAuthDevicePrompt(
+                    deviceCode = o.getString("device_code"),
+                    userCode = o.getString("user_code"),
+                    verificationUri = o.optString("verification_uri", "https://github.com/login/device"),
+                    expiresIn = o.optInt("expires_in", 900),
+                    interval = o.optInt("interval", 5)
+                )
+            }
+        }
+    }
+
+    suspend fun pollOAuthDeviceToken(
+        clientId: String,
+        prompt: OAuthDevicePrompt
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            var waitSeconds = prompt.interval.coerceAtLeast(5)
+            val deadline = System.currentTimeMillis() + (prompt.expiresIn.coerceAtLeast(60) * 1000L)
+            while (System.currentTimeMillis() < deadline) {
+                delay(waitSeconds * 1000L)
+                val form = FormBody.Builder()
+                    .add("client_id", clientId.trim())
+                    .add("device_code", prompt.deviceCode)
+                    .add("grant_type", "urn:ietf:params:oauth:grant-type:device_code")
+                    .build()
+                val req = Request.Builder()
+                    .url("https://github.com/login/oauth/access_token")
+                    .header("Accept", "application/json")
+                    .header("User-Agent", "BuildBox-Desktop/2.0.0")
+                    .post(form)
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    val o = JSONObject(body)
+                    val accessToken = o.optString("access_token", "")
+                    if (accessToken.isNotBlank()) {
+                        return@runCatching accessToken
+                    }
+                    when (o.optString("error", "")) {
+                        "authorization_pending" -> Unit
+                        "slow_down" -> waitSeconds += 5
+                        "expired_token" -> error("انتهت صلاحية رمز التفعيل. حاول مرة أخرى.")
+                        "access_denied" -> error("تم رفض التصريح من حساب GitHub.")
+                        else -> {
+                            val msg = o.optString("error_description", o.optString("error", "خطأ غير معروف"))
+                            if (msg.isNotBlank()) error(msg)
+                        }
+                    }
+                }
+            }
+            error("انتهى وقت انتظار تسجيل الدخول.")
+        }
+    }
+
+    suspend fun verifyToken(token: String): Result<UserProfile> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = requestBuilder("https://api.github.com/user", token).get().build()
+            client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    error("فشل التحقق (${resp.code}): ${extractApiMessage(body)}")
+                }
+                val obj = JSONObject(body)
+                UserProfile(
+                    login = obj.getString("login"),
+                    name = obj.optString("name", "").ifBlank { obj.getString("login") },
+                    avatarUrl = obj.optString("avatar_url", ""),
+                    publicRepos = obj.optInt("public_repos", 0),
+                    privateRepos = obj.optInt("total_private_repos", 0)
+                )
+            }
+        }
+    }
+
+    suspend fun listRepos(token: String): Result<List<RepoItem>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = requestBuilder(
+                "https://api.github.com/user/repos?sort=updated&per_page=50&affiliation=owner,collaborator",
+                token
+            ).get().build()
+            client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    error("تعذر جلب المستودعات (${resp.code}): ${extractApiMessage(body)}")
+                }
+                val arr = JSONArray(body)
+                (0 until arr.length()).map { i ->
+                    val o = arr.getJSONObject(i)
+                    val ownerObj = o.getJSONObject("owner")
+                    RepoItem(
+                        name = o.getString("name"),
+                        fullName = o.getString("full_name"),
+                        owner = ownerObj.getString("login"),
+                        isPrivate = o.optBoolean("private", false),
+                        defaultBranch = o.optString("default_branch", "main"),
+                        htmlUrl = o.getString("html_url"),
+                        updatedAt = o.optString("updated_at", "").take(10),
+                        description = o.optString("description", ""),
+                        hasPages = o.optBoolean("has_pages", false)
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun createRepo(
+        token: String,
+        name: String,
+        isPrivate: Boolean,
+        description: String
+    ): Result<RepoItem> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject().apply {
+                put("name", name)
+                put("private", isPrivate)
+                put("description", description)
+                put("auto_init", true)
+            }
+            val req = requestBuilder("https://api.github.com/user/repos", token)
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    error("تعذر إنشاء المستودع (${resp.code}): ${extractApiMessage(body)}")
+                }
+                val o = JSONObject(body)
+                RepoItem(
+                    name = o.getString("name"),
+                    fullName = o.getString("full_name"),
+                    owner = o.getJSONObject("owner").getString("login"),
+                    isPrivate = o.optBoolean("private", isPrivate),
+                    defaultBranch = o.optString("default_branch", "main"),
+                    htmlUrl = o.getString("html_url"),
+                    updatedAt = o.optString("updated_at", "").take(10),
+                    description = o.optString("description", ""),
+                    hasPages = o.optBoolean("has_pages", false)
+                )
+            }
+        }
+    }
+
+    suspend fun listWorkflowRuns(
+        token: String,
+        owner: String,
+        repo: String
+    ): Result<List<WorkflowRunItem>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = requestBuilder(
+                "https://api.github.com/repos/$owner/$repo/actions/runs?per_page=20",
+                token
+            ).get().build()
+            client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    error("تعذر جلب السجلات (${resp.code}): ${extractApiMessage(body)}")
+                }
+                val arr = JSONObject(body).getJSONArray("workflow_runs")
+                (0 until arr.length()).map { i ->
+                    val o = arr.getJSONObject(i)
+                    WorkflowRunItem(
+                        id = o.getLong("id"),
+                        name = o.optString("name", "Build"),
+                        status = o.optString("status", "unknown"),
+                        conclusion = if (o.isNull("conclusion")) null else o.optString("conclusion"),
+                        createdAt = o.optString("created_at", "").replace("T", " ").take(16),
+                        htmlUrl = o.getString("html_url"),
+                        headBranch = o.optString("head_branch", "main"),
+                        event = o.optString("event", "push")
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun fetchRunLogText(
+        token: String,
+        owner: String,
+        repo: String,
+        runId: Long
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = requestBuilder(
+                "https://api.github.com/repos/$owner/$repo/actions/runs/$runId/logs",
+                token
+            ).get().build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    error("تعذر تحميل ملف السجل (${resp.code})")
+                }
+                val bytes = resp.body?.bytes() ?: error("ملف السجل فارغ")
+                val sb = StringBuilder()
+                ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
+                    var entry = zis.nextEntry
+                    while (entry != null) {
+                        if (!entry.isDirectory && entry.name.endsWith(".txt")) {
+                            sb.appendLine("=== ${entry.name} ===")
+                            sb.appendLine(zis.readBytes().toString(Charsets.UTF_8))
+                        }
+                        entry = zis.nextEntry
+                    }
+                }
+                sb.toString()
+            }
+        }
+    }
+
+    suspend fun listArtifacts(
+        token: String,
+        owner: String,
+        repo: String,
+        runId: Long
+    ): Result<List<ArtifactItem>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = requestBuilder(
+                "https://api.github.com/repos/$owner/$repo/actions/runs/$runId/artifacts",
+                token
+            ).get().build()
+            client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    error("تعذر جلب المخرجات (${resp.code})")
+                }
+                val arr = JSONObject(body).getJSONArray("artifacts")
+                (0 until arr.length()).map { i ->
+                    val o = arr.getJSONObject(i)
+                    ArtifactItem(
+                        id = o.getLong("id"),
+                        name = o.getString("name"),
+                        sizeBytes = o.optLong("size_in_bytes", 0L),
+                        archiveDownloadUrl = o.getString("archive_download_url"),
+                        expired = o.optBoolean("expired", false)
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun downloadArtifact(
+        token: String,
+        artifact: ArtifactItem,
+        destDir: File
+    ): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            destDir.mkdirs()
+            val outFile = File(destDir, "${artifact.name}.zip")
+            val req = requestBuilder(artifact.archiveDownloadUrl, token).get().build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    error("فشل التحميل (${resp.code})")
+                }
+                val input = resp.body?.byteStream() ?: error("البيانات فارغة")
+                FileOutputStream(outFile).use { fos ->
+                    input.copyTo(fos)
+                }
+            }
+            outFile
+        }
+    }
+
+    suspend fun getPagesStatus(
+        token: String,
+        owner: String,
+        repo: String
+    ): PagesStatus = withContext(Dispatchers.IO) {
+        try {
+            val req = requestBuilder("https://api.github.com/repos/$owner/$repo/pages", token)
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    PagesStatus(enabled = false, url = null, status = null)
+                } else {
+                    val o = JSONObject(resp.body?.string().orEmpty())
+                    PagesStatus(
+                        enabled = true,
+                        url = o.optString("html_url", "").ifBlank { null },
+                        status = o.optString("status", "")
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            PagesStatus(enabled = false, url = null, status = null)
+        }
+    }
+
+    suspend fun enableGitHubPages(
+        token: String,
+        owner: String,
+        repo: String,
+        branch: String = "main"
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject().apply {
+                put("source", JSONObject().apply {
+                    put("branch", branch)
+                    put("path", "/")
+                })
+            }
+            val req = requestBuilder("https://api.github.com/repos/$owner/$repo/pages", token)
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful && resp.code != 409) {
+                    error("تعذر تفعيل GitHub Pages (${resp.code}): ${extractApiMessage(body)}")
+                }
+                if (resp.code == 409) {
+                    "https://$owner.github.io/$repo/"
+                } else {
+                    JSONObject(body).optString("html_url", "https://$owner.github.io/$repo/")
+                }
+            }
+        }
+    }
+
+    suspend fun pushProject(
+        token: String,
+        owner: String,
+        repo: String,
+        branch: String,
+        sourcePath: File,
+        outputType: BuildOutputType?,
+        isPagesOnly: Boolean,
+        skipCi: Boolean,
+        onLog: (String) -> Unit
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            onLog("قراءة الملفات من: ${sourcePath.name}...")
+            val rawFiles = collectProjectFiles(sourcePath)
+            if (rawFiles.isEmpty()) {
+                error("لم يتم العثور على ملفات صالحة في المسار المحدد.")
+            }
+
+            val finalFiles = rawFiles.toMutableMap()
+            if (!isPagesOnly && outputType != null && !skipCi) {
+                val hasWorkflow = finalFiles.keys.any { it.startsWith(".github/workflows/") }
+                if (!hasWorkflow) {
+                    val wf = generateWorkflowYaml(finalFiles.keys, outputType)
+                    finalFiles[".github/workflows/${outputType.workflowFileName}"] =
+                        wf.toByteArray(Charsets.UTF_8)
+                    onLog("تم توليد ملف Workflow تلقائياً: ${outputType.workflowFileName}")
+                }
+            }
+
+            onLog("عدد الملفات المراد رفعها: ${finalFiles.size}")
+            val headSha = getHeadCommitSha(token, owner, repo, branch)
+            val baseTreeSha = getCommitTreeSha(token, owner, repo, headSha)
+
+            val treeArray = JSONArray()
+            var count = 0
+            for ((relPath, bytes) in finalFiles) {
+                count++
+                if (count % 10 == 0 || count == finalFiles.size) {
+                    onLog("جاري رفع الملفات ($count / ${finalFiles.size})...")
+                }
+                val blobSha = createBlob(token, owner, repo, bytes)
+                treeArray.put(JSONObject().apply {
+                    put("path", relPath)
+                    put("mode", "100644")
+                    put("type", "blob")
+                    put("sha", blobSha)
+                })
+            }
+
+            onLog("إنشاء شجرة Git الجديدة...")
+            val newTreeSha = createTree(token, owner, repo, baseTreeSha, treeArray)
+            val commitMsg = if (skipCi) {
+                "Update source files via BuildBox Desktop [skip ci]"
+            } else if (isPagesOnly) {
+                "Deploy static site via BuildBox Desktop"
+            } else {
+                "Push project for ${outputType?.label ?: "Build"} via BuildBox Desktop"
+            }
+
+            val newCommitSha = createCommit(token, owner, repo, commitMsg, newTreeSha, headSha)
+            updateRef(token, owner, repo, branch, newCommitSha)
+            onLog("تم الرفع بنجاح! Commit: ${newCommitSha.take(7)}")
+            newCommitSha
+        }
+    }
+
+    private fun collectProjectFiles(source: File): Map<String, ByteArray> {
+        val ignoredDirs = setOf(
+            ".git", ".gradle", ".idea", "build", "node_modules",
+            "__pycache__", ".venv", "venv", "dist", "target", ".dart_tool"
+        )
+        val result = linkedMapOf<String, ByteArray>()
+
+        if (source.isFile && source.extension.equals("zip", ignoreCase = true)) {
+            val rawEntries = linkedMapOf<String, ByteArray>()
+            ZipInputStream(source.inputStream().buffered()).use { zis ->
+                var entry = zis.nextEntry
+                while (entry != null) {
+                    val norm = entry.name.replace("\\", "/").trimStart('/')
+                    if (!entry.isDirectory && norm.isNotBlank() &&
+                        norm.split('/').none { it in ignoredDirs }
+                    ) {
+                        rawEntries[norm] = zis.readBytes()
+                    }
+                    entry = zis.nextEntry
+                }
+            }
+            val topDirs = rawEntries.keys.mapNotNull { it.substringBefore('/', "").ifBlank { null } }.toSet()
+            val allNested = rawEntries.keys.all { '/' in it }
+            val stripPrefix = if (allNested && topDirs.size == 1) "${topDirs.first()}/" else ""
+            for ((k, v) in rawEntries) {
+                val rel = if (stripPrefix.isNotEmpty()) k.removePrefix(stripPrefix) else k
+                if (rel.isNotBlank()) result[rel] = v
+            }
+        } else if (source.isDirectory) {
+            source.walkTopDown()
+                .onEnter { dir -> dir.name !in ignoredDirs }
+                .filter { it.isFile }
+                .forEach { file ->
+                    val rel = file.relativeTo(source).invariantSeparatorsPath
+                    if (rel.isNotBlank()) {
+                        result[rel] = file.readBytes()
+                    }
+                }
+        }
+        return result
+    }
+
+    private fun generateWorkflowYaml(paths: Set<String>, outputType: BuildOutputType): String {
+        val hasGradle = paths.any { it.endsWith("build.gradle") || it.endsWith("build.gradle.kts") }
+        val hasDesktopModule = paths.any { it.startsWith("desktop/") }
+        val hasPython = paths.any { it.endsWith("requirements.txt") || it.endsWith(".py") }
+        val hasNode = paths.any { it.endsWith("package.json") }
+        val hasDotnet = paths.any { it.endsWith(".csproj") || it.endsWith(".sln") }
+
+        return when (outputType) {
+            BuildOutputType.WINDOWS_APP -> when {
+                hasDesktopModule -> """
+                    name: Build Windows Desktop
+                    on:
+                      push:
+                        branches: ["main", "master"]
+                      workflow_dispatch:
+                    jobs:
+                      build-windows:
+                        runs-on: windows-latest
+                        steps:
+                          - uses: actions/checkout@v4
+                          - uses: actions/setup-java@v5
+                            with:
+                              distribution: temurin
+                              java-version: "21"
+                          - uses: gradle/actions/setup-gradle@v4
+                            with:
+                              gradle-version: "9.3.1"
+                          - run: gradle :desktop:createDistributable --no-daemon --stacktrace
+                          - shell: pwsh
+                            run: |
+                              New-Item -ItemType Directory -Force -Path dist-out | Out-Null
+                              Compress-Archive -Path "desktop/build/compose/binaries/main/app/*" -DestinationPath "dist-out/App-Windows-Portable.zip" -Force
+                          - uses: actions/upload-artifact@v4
+                            with:
+                              name: Windows-App
+                              path: dist-out/*
+                """.trimIndent()
+
+                hasPython -> """
+                    name: Build Windows EXE (Python)
+                    on:
+                      push:
+                        branches: ["main", "master"]
+                      workflow_dispatch:
+                    jobs:
+                      build-windows:
+                        runs-on: windows-latest
+                        steps:
+                          - uses: actions/checkout@v4
+                          - uses: actions/setup-python@v5
+                            with:
+                              python-version: "3.11"
+                          - run: |
+                              python -m pip install --upgrade pip pyinstaller
+                              if (Test-Path requirements.txt) { pip install -r requirements.txt }
+                              ${'$'}entry = Get-ChildItem -Filter "*.py" | Select-Object -First 1
+                              pyinstaller --onefile --windowed ${'$'}entry.FullName
+                          - uses: actions/upload-artifact@v4
+                            with:
+                              name: Windows-EXE
+                              path: dist/*.exe
+                """.trimIndent()
+
+                hasDotnet -> """
+                    name: Build Windows (.NET)
+                    on:
+                      push:
+                        branches: ["main", "master"]
+                      workflow_dispatch:
+                    jobs:
+                      build-windows:
+                        runs-on: windows-latest
+                        steps:
+                          - uses: actions/checkout@v4
+                          - uses: actions/setup-dotnet@v4
+                            with:
+                              dotnet-version: "8.0.x"
+                          - run: dotnet publish -c Release -r win-x64 --self-contained true -o out
+                          - uses: actions/upload-artifact@v4
+                            with:
+                              name: Windows-App
+                              path: out/**
+                """.trimIndent()
+
+                hasNode -> """
+                    name: Build Windows (Node/Electron)
+                    on:
+                      push:
+                        branches: ["main", "master"]
+                      workflow_dispatch:
+                    jobs:
+                      build-windows:
+                        runs-on: windows-latest
+                        steps:
+                          - uses: actions/checkout@v4
+                          - uses: actions/setup-node@v4
+                            with:
+                              node-version: "20"
+                          - run: npm install && npm run build --if-present
+                          - uses: actions/upload-artifact@v4
+                            with:
+                              name: Windows-App
+                              path: dist/**
+                """.trimIndent()
+
+                else -> """
+                    name: Build Windows App
+                    on:
+                      push:
+                        branches: ["main", "master"]
+                      workflow_dispatch:
+                    jobs:
+                      build-windows:
+                        runs-on: windows-latest
+                        steps:
+                          - uses: actions/checkout@v4
+                          - uses: actions/upload-artifact@v4
+                            with:
+                              name: Windows-Source
+                              path: .
+                """.trimIndent()
+            }
+
+            BuildOutputType.APK_DEBUG, BuildOutputType.APK_RELEASE -> {
+                val task = if (outputType == BuildOutputType.APK_RELEASE) "assembleRelease" else "assembleDebug"
+                val apkDir = if (outputType == BuildOutputType.APK_RELEASE) "release" else "debug"
+                if (hasGradle) {
+                    """
+                    name: Build Android APK
+                    on:
+                      push:
+                        branches: ["main", "master"]
+                      workflow_dispatch:
+                    jobs:
+                      build:
+                        runs-on: ubuntu-latest
+                        steps:
+                          - uses: actions/checkout@v4
+                          - uses: actions/setup-java@v5
+                            with:
+                              distribution: temurin
+                              java-version: "21"
+                          - uses: android-actions/setup-android@v3
+                          - uses: gradle/actions/setup-gradle@v4
+                            with:
+                              gradle-version: "9.3.1"
+                          - run: gradle :app:$task --no-daemon --stacktrace
+                          - uses: actions/upload-artifact@v4
+                            with:
+                              name: Android-APK-$apkDir
+                              path: app/build/outputs/apk/$apkDir/*.apk
+                    """.trimIndent()
+                } else {
+                    """
+                    name: Build Android App
+                    on:
+                      push:
+                        branches: ["main", "master"]
+                      workflow_dispatch:
+                    jobs:
+                      build:
+                        runs-on: ubuntu-latest
+                        steps:
+                          - uses: actions/checkout@v4
+                          - uses: subosito/flutter-action@v2
+                            with:
+                              channel: "stable"
+                          - run: flutter build apk --$apkDir
+                          - uses: actions/upload-artifact@v4
+                            with:
+                              name: Flutter-APK
+                              path: build/app/outputs/flutter-apk/*.apk
+                    """.trimIndent()
+                }
+            }
+        }
+    }
+
+    private fun getHeadCommitSha(token: String, owner: String, repo: String, branch: String): String {
+        val req = requestBuilder("https://api.github.com/repos/$owner/$repo/git/ref/heads/$branch", token)
+            .get().build()
+        client.newCall(req).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) error("تعذر قراءة فرع $branch (${resp.code})")
+            return JSONObject(body).getJSONObject("object").getString("sha")
+        }
+    }
+
+    private fun getCommitTreeSha(token: String, owner: String, repo: String, commitSha: String): String {
+        val req = requestBuilder("https://api.github.com/repos/$owner/$repo/git/commits/$commitSha", token)
+            .get().build()
+        client.newCall(req).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) error("تعذر قراءة Commit (${resp.code})")
+            return JSONObject(body).getJSONObject("tree").getString("sha")
+        }
+    }
+
+    private fun createBlob(token: String, owner: String, repo: String, bytes: ByteArray): String {
+        val payload = JSONObject().apply {
+            put("content", Base64.getEncoder().encodeToString(bytes))
+            put("encoding", "base64")
+        }
+        val req = requestBuilder("https://api.github.com/repos/$owner/$repo/git/blobs", token)
+            .post(payload.toString().toRequestBody(jsonMediaType))
+            .build()
+        client.newCall(req).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) error("تعذر رفع ملف (${resp.code}): ${extractApiMessage(body)}")
+            return JSONObject(body).getString("sha")
+        }
+    }
+
+    private fun createTree(
+        token: String,
+        owner: String,
+        repo: String,
+        baseTreeSha: String,
+        treeArray: JSONArray
+    ): String {
+        val payload = JSONObject().apply {
+            put("base_tree", baseTreeSha)
+            put("tree", treeArray)
+        }
+        val req = requestBuilder("https://api.github.com/repos/$owner/$repo/git/trees", token)
+            .post(payload.toString().toRequestBody(jsonMediaType))
+            .build()
+        client.newCall(req).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) error("تعذر إنشاء Tree (${resp.code}): ${extractApiMessage(body)}")
+            return JSONObject(body).getString("sha")
+        }
+    }
+
+    private fun createCommit(
+        token: String,
+        owner: String,
+        repo: String,
+        message: String,
+        treeSha: String,
+        parentSha: String
+    ): String {
+        val payload = JSONObject().apply {
+            put("message", message)
+            put("tree", treeSha)
+            put("parents", JSONArray().put(parentSha))
+        }
+        val req = requestBuilder("https://api.github.com/repos/$owner/$repo/git/commits", token)
+            .post(payload.toString().toRequestBody(jsonMediaType))
+            .build()
+        client.newCall(req).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) error("تعذر إنشاء Commit (${resp.code}): ${extractApiMessage(body)}")
+            return JSONObject(body).getString("sha")
+        }
+    }
+
+    private fun updateRef(
+        token: String,
+        owner: String,
+        repo: String,
+        branch: String,
+        commitSha: String
+    ) {
+        val payload = JSONObject().apply {
+            put("sha", commitSha)
+            put("force", false)
+        }
+        val req = requestBuilder("https://api.github.com/repos/$owner/$repo/git/refs/heads/$branch", token)
+            .patch(payload.toString().toRequestBody(jsonMediaType))
+            .build()
+        client.newCall(req).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) error("تعذر تحديث الفرع (${resp.code}): ${extractApiMessage(body)}")
+        }
+    }
+
+    private fun extractApiMessage(body: String): String {
+        return try {
+            JSONObject(body).optString("message", body.take(160))
+        } catch (_: Exception) {
+            body.take(160)
+        }
+    }
+}
