@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>BuildBox-Setup</AssemblyName>
+    <RootNamespace>BuildBoxInstaller</RootNamespace>
+    <ApplicationIcon>..\desktop\src\main\resources\buildbox.ico</ApplicationIcon>
+    <StartupObject>BuildBoxInstaller.App</StartupObject>
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="BuildBoxPayload.zip" LogicalName="BuildBoxPayload.zip" Condition="Exists('BuildBoxPayload.zip')" />
+  </ItemGroup>
+</Project>

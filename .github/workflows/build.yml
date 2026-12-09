@@ -20,6 +20,10 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.3.1"
@@ -29,21 +33,19 @@ jobs:
           GITHUB_OAUTH_CLIENT_ID: ${{ secrets.OAUTH_CLIENT_ID }}
         run: gradle :desktop:createDistributable --no-daemon --stacktrace
 
-      - name: Package Portable ZIP
+      - name: Package Portable ZIP & Installer Payload
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist-out | Out-Null
           Compress-Archive -Path "desktop/build/compose/binaries/main/app/BuildBox/*" -DestinationPath "dist-out/BuildBox-Windows-Portable.zip" -Force
+          Copy-Item "dist-out/BuildBox-Windows-Portable.zip" "installer-wpf/BuildBoxPayload.zip" -Force
 
-      - name: Build Custom Inno Setup Installer (.exe)
+      - name: Build Custom Dark RTL WPF Installer (.exe)
         shell: pwsh
         run: |
-          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) {
-            choco install innosetup -y --no-progress
-          }
           $ver = "2.0.${{ github.run_number }}"
-          & $iscc "/DAppVersion=$ver" "installer\buildbox-installer.iss"
+          dotnet publish installer-wpf/BuildBoxInstaller.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:Version=$ver -o dist-out-installer
+          Copy-Item "dist-out-installer/BuildBox-Setup.exe" "dist-out/BuildBox-Setup-v$ver.exe" -Force
 
       - uses: actions/upload-artifact@v4
         with:
@@ -59,4 +61,4 @@ jobs:
         run: |
           $TAG = "v2.0.${{ github.run_number }}-win"
           $files = Get-ChildItem -Path "dist-out" | ForEach-Object { $_.FullName }
-          gh release create $TAG $files --title "BuildBox Windows $TAG" --notes "BuildBox Desktop v2.0.${{ github.run_number }} (Custom Installer + Portable ZIP)" || $true
+          gh release create $TAG $files --title "BuildBox Windows $TAG" --notes "BuildBox Desktop v2.0.${{ github.run_number }} (Custom Dark RTL Installer + Portable ZIP)" || $true
