@@ -39,7 +39,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.awt.Desktop
 import java.awt.Toolkit
+import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
+import java.awt.dnd.DnDConstants
+import java.awt.dnd.DropTarget
+import java.awt.dnd.DropTargetAdapter
+import java.awt.dnd.DropTargetDragEvent
+import java.awt.dnd.DropTargetDropEvent
+import java.awt.dnd.DropTargetEvent
 import java.io.File
 import java.net.URI
 import javax.swing.JFileChooser
@@ -68,7 +75,44 @@ fun main() = application {
         undecorated = true,
         transparent = true
     ) {
-        LaunchedEffect(Unit) { window.minimumSize = java.awt.Dimension(1024, 680) }
+        var isDraggingFileOverWindow by remember { mutableStateOf(false) }
+        var droppedProjectFile by remember { mutableStateOf<File?>(null) }
+
+        LaunchedEffect(Unit) {
+            window.minimumSize = java.awt.Dimension(1024, 680)
+            window.dropTarget = DropTarget(window, DnDConstants.ACTION_COPY, object : DropTargetAdapter() {
+                override fun dragEnter(dtde: DropTargetDragEvent) {
+                    if (dtde.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) {
+                        dtde.acceptDrag(DnDConstants.ACTION_COPY)
+                        isDraggingFileOverWindow = true
+                    } else {
+                        dtde.rejectDrag()
+                    }
+                }
+                override fun dragExit(dte: DropTargetEvent) {
+                    isDraggingFileOverWindow = false
+                }
+                override fun drop(dtde: DropTargetDropEvent) {
+                    isDraggingFileOverWindow = false
+                    try {
+                        if (dtde.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) {
+                            dtde.acceptDrop(DnDConstants.ACTION_COPY)
+                            @Suppress("UNCHECKED_CAST")
+                            val files = dtde.transferable.getTransferData(DataFlavor.javaFileListFlavor) as? List<File>
+                            val picked = files?.firstOrNull { it.isDirectory || it.extension.equals("zip", ignoreCase = true) }
+                            if (picked != null) {
+                                droppedProjectFile = picked
+                            }
+                            dtde.dropComplete(true)
+                        } else {
+                            dtde.rejectDrop()
+                        }
+                    } catch (_: Exception) {
+                        dtde.dropComplete(false)
+                    }
+                }
+            })
+        }
         var isMaximized by remember { mutableStateOf(false) }
         var savedBounds by remember { mutableStateOf<java.awt.Rectangle?>(null) }
         fun toggleMaximize() {
@@ -183,7 +227,7 @@ fun main() = application {
                         }
                         HorizontalDivider(color = DesktopColors.Border, thickness = 1.dp)
                         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                            BuildBoxDesktopApp()
+                            BuildBoxDesktopApp(droppedProjectFile = droppedProjectFile, isDraggingOver = isDraggingFileOverWindow, onConsumeDroppedFile = { droppedProjectFile = null })
                         }
                     }
                 }
@@ -193,7 +237,7 @@ fun main() = application {
 }
 
 @Composable
-fun BuildBoxDesktopApp() {
+fun BuildBoxDesktopApp(droppedProjectFile = droppedProjectFile, isDraggingOver = isDraggingFileOverWindow, onConsumeDroppedFile = { droppedProjectFile = null }) {
     val client = remember { GitHubDesktopClient() }
     val scope = rememberCoroutineScope()
 
@@ -207,6 +251,10 @@ fun BuildBoxDesktopApp() {
     var showUpdateModal by remember { mutableStateOf(false) }
     var isCheckingUpdate by remember { mutableStateOf(false) }
     var updateProgress by remember { mutableStateOf<Int?>(null) }
+    var showWhatsNewModal by remember { mutableStateOf(false) }
+    var previousVersionForWhatsNew by remember { mutableStateOf("") }
+    var whatsNewRelease by remember { mutableStateOf<AppReleaseInfo?>(null) }
+    var isLoadingWhatsNew by remember { mutableStateOf(false) }
     var profile by remember { mutableStateOf<UserProfile?>(null) }
     var repos by remember { mutableStateOf<List<RepoItem>>(emptyList()) }
     var selectedRepo by remember { mutableStateOf<RepoItem?>(null) }
@@ -221,6 +269,28 @@ fun BuildBoxDesktopApp() {
         scope.launch {
             delay(4000L)
             toasts = toasts.filterNot { it.id == toast.id }
+        }
+    }
+
+    fun openWhatsNewModal(prevVersion: String = "") {
+        previousVersionForWhatsNew = prevVersion
+        showWhatsNewModal = true
+        if (whatsNewRelease == null && !isLoadingWhatsNew) {
+            scope.launch {
+                isLoadingWhatsNew = true
+                client.fetchReleaseByVersion(config.token.ifBlank { null }, BuildDesktopConfig.APP_VERSION)
+                    .onSuccess { rel -> whatsNewRelease = rel }
+                isLoadingWhatsNew = false
+            }
+        }
+    }
+
+    fun dismissWhatsNewModal() {
+        showWhatsNewModal = false
+        if (config.lastSeenVersion != BuildDesktopConfig.APP_VERSION) {
+            val updated = config.copy(lastSeenVersion = BuildDesktopConfig.APP_VERSION)
+            config = updated
+            client.saveConfig(updated)
         }
     }
 
@@ -288,6 +358,17 @@ fun BuildBoxDesktopApp() {
     }
 
     LaunchedEffect(Unit) {
+        val currentVer = BuildDesktopConfig.APP_VERSION
+        val seenVer = config.lastSeenVersion.trim()
+        val hadConfig = client.hasExistingConfigFile()
+        val isUpdated = if (seenVer.isBlank()) hadConfig else client.isNewerVersion(currentVer, seenVer)
+        if (isUpdated) {
+            openWhatsNewModal(seenVer)
+        } else if (!hadConfig && seenVer.isBlank()) {
+            val initCfg = config.copy(lastSeenVersion = currentVer)
+            config = initCfg
+            client.saveConfig(initCfg)
+        }
         performUpdateCheck(silent = true)
         if (config.token.isNotBlank()) {
             isBusy = true
@@ -302,6 +383,18 @@ fun BuildBoxDesktopApp() {
                 statusMessage = err.message
             }
             isBusy = false
+        }
+    }
+
+    var externalProjectPath by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(droppedProjectFile) {
+        droppedProjectFile?.let { file ->
+            externalProjectPath = file.absolutePath
+            if (selectedTab != DesktopTab.HOME && selectedTab != DesktopTab.PAGES) {
+                selectedTab = DesktopTab.HOME
+            }
+            pushToast("تم التقاط المشروع: ${file.name}", ToastType.SUCCESS)
+            onConsumeDroppedFile()
         }
     }
 
@@ -553,6 +646,8 @@ fun BuildBoxDesktopApp() {
                             ) { tab ->
                                 when (tab) {
                                     DesktopTab.HOME -> HomeUploadTab(
+                                        externalPath = externalProjectPath,
+                                        onClearExternalPath = { externalProjectPath = null },
                                         client = client,
                                         token = config.token,
                                         repos = repos,
@@ -658,6 +753,7 @@ fun BuildBoxDesktopApp() {
                                         updateProgress = updateProgress,
                                         onCheckUpdates = { performUpdateCheck(silent = false) },
                                         onOpenUpdateModal = { showUpdateModal = true },
+                                        onOpenWhatsNew = { openWhatsNewModal("") },
                                         downloadsDir = config.downloadsDir,
                                         onPickDownloadsDir = { dir ->
                                             config = config.copy(downloadsDir = dir)
@@ -701,6 +797,25 @@ fun BuildBoxDesktopApp() {
             }
         }
 
+        // What's New After Update Modal
+        AnimatedVisibility(
+            visible = showWhatsNewModal,
+            enter = fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.94f),
+            exit = fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 0.94f)
+        ) {
+            WhatsNewModalDialog(
+                previousVersion = previousVersionForWhatsNew,
+                release = whatsNewRelease,
+                isLoading = isLoadingWhatsNew,
+                onDismiss = { dismissWhatsNewModal() },
+                onOpenReleasesPage = {
+                    val url = whatsNewRelease?.htmlUrl
+                        ?: "https://github.com/${BuildDesktopConfig.UPDATE_REPO}/releases"
+                    openUrlInBrowser(url)
+                }
+            )
+        }
+
         // Animated App Update Modal (Screen 8)
         AnimatedVisibility(
             visible = showUpdateModal && availableUpdate != null,
@@ -715,6 +830,38 @@ fun BuildBoxDesktopApp() {
                     onInstall = { installAvailableUpdate(rel) },
                     onOpenGitHub = { openUrlInBrowser(rel.htmlUrl) }
                 )
+            }
+        }
+
+        // Full-Window Drag & Drop Overlay
+        AnimatedVisibility(
+            visible = isDraggingOver && isLoggedIn,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(150))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(DesktopColors.Background.copy(alpha = 0.78f))
+                    .border(2.dp, DesktopColors.BrandTealLight, RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    color = DesktopColors.Surface,
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(1.5.dp, DesktopColors.BrandIndigoLight),
+                    shadowElevation = 24.dp
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 40.dp, vertical = 28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(Icons.Default.CloudUpload, null, tint = DesktopColors.BrandTealLight, modifier = Modifier.size(48.dp))
+                        Text("أفلت مجلد المشروع أو ملف ZIP هنا", color = DesktopColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        Text("سيتم فحص نوع المشروع وتجهيزه للرفع تلقائياً", color = DesktopColors.TextSecondary, fontSize = 13.sp)
+                    }
+                }
             }
         }
 

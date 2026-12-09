@@ -28,6 +28,8 @@ class GitHubDesktopClient {
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val configFile = File(System.getProperty("user.home"), ".buildbox/config.json")
 
+    fun hasExistingConfigFile(): Boolean = configFile.exists()
+
     fun loadConfig(): DesktopConfig {
         return try {
             if (!configFile.exists()) {
@@ -39,7 +41,8 @@ class GitHubDesktopClient {
                     oauthClientId = obj.optString("oauthClientId", ""),
                     lastRepoFullName = obj.optString("lastRepoFullName", ""),
                     downloadsDir = obj.optString("downloadsDir", defaultDownloadsDir().absolutePath)
-                        .ifBlank { defaultDownloadsDir().absolutePath }
+                        .ifBlank { defaultDownloadsDir().absolutePath },
+                    lastSeenVersion = obj.optString("lastSeenVersion", "")
                 )
             }
         } catch (_: Exception) {
@@ -54,6 +57,7 @@ class GitHubDesktopClient {
             put("oauthClientId", config.oauthClientId)
             put("lastRepoFullName", config.lastRepoFullName)
             put("downloadsDir", config.downloadsDir)
+            put("lastSeenVersion", config.lastSeenVersion)
         }
         configFile.writeText(obj.toString(2), Charsets.UTF_8)
     }
@@ -173,46 +177,78 @@ class GitHubDesktopClient {
                 if (!resp.isSuccessful) {
                     error("تعذر فحص التحديثات (${resp.code}): ${extractApiMessage(body)}")
                 }
-                val o = JSONObject(body)
-                val tag = o.optString("tag_name", "")
-                val cleanVer = normalizeVersion(tag)
-                val assets = o.optJSONArray("assets") ?: JSONArray()
-                var zipUrl: String? = null
-                var zipName: String? = null
-                var zipSize = 0L
-                var exeUrl: String? = null
-                var exeName: String? = null
-                var exeSize = 0L
-                for (i in 0 until assets.length()) {
-                    val a = assets.getJSONObject(i)
-                    val name = a.optString("name", "")
-                    val dlUrl = a.optString("browser_download_url", "")
-                    val size = a.optLong("size", 0L)
-                    if (name.endsWith(".exe", ignoreCase = true) && exeUrl == null) {
-                        exeUrl = dlUrl
-                        exeName = name
-                        exeSize = size
-                    } else if (name.endsWith(".zip", ignoreCase = true) && zipUrl == null) {
-                        zipUrl = dlUrl
-                        zipName = name
-                        zipSize = size
-                    }
-                }
-                AppReleaseInfo(
-                    tagName = tag,
-                    version = cleanVer,
-                    notes = o.optString("body", ""),
-                    htmlUrl = o.optString("html_url", "https://github.com/$repoFullName/releases"),
-                    portableZipUrl = zipUrl,
-                    portableZipName = zipName,
-                    portableZipSizeBytes = zipSize,
-                    installerExeUrl = exeUrl,
-                    installerExeName = exeName,
-                    installerExeSizeBytes = exeSize,
-                    publishedAt = o.optString("published_at", "").take(10)
-                )
+                parseReleaseJson(JSONObject(body), repoFullName)
             }
         }
+    }
+
+    suspend fun fetchReleaseByVersion(
+        token: String?,
+        version: String = BuildDesktopConfig.APP_VERSION,
+        repoFullName: String = BuildDesktopConfig.UPDATE_REPO
+    ): Result<AppReleaseInfo?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val clean = normalizeVersion(version)
+            val candidates = listOf("v$clean", clean).distinct()
+            for (tag in candidates) {
+                val builder = Request.Builder()
+                    .url("https://api.github.com/repos/$repoFullName/releases/tags/$tag")
+                    .header("Accept", "application/vnd.github+json")
+                    .header("X-GitHub-Api-Version", "2022-11-28")
+                    .header("User-Agent", "BuildBox-Desktop/${BuildDesktopConfig.APP_VERSION}")
+                    .get()
+                if (!token.isNullOrBlank()) {
+                    builder.header("Authorization", "Bearer $token")
+                }
+                client.newCall(builder.build()).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val body = resp.body?.string().orEmpty()
+                        return@runCatching parseReleaseJson(JSONObject(body), repoFullName)
+                    }
+                }
+            }
+            null
+        }
+    }
+
+    private fun parseReleaseJson(o: JSONObject, repoFullName: String): AppReleaseInfo {
+        val tag = o.optString("tag_name", "")
+        val cleanVer = normalizeVersion(tag)
+        val assets = o.optJSONArray("assets") ?: JSONArray()
+        var zipUrl: String? = null
+        var zipName: String? = null
+        var zipSize = 0L
+        var exeUrl: String? = null
+        var exeName: String? = null
+        var exeSize = 0L
+        for (i in 0 until assets.length()) {
+            val a = assets.getJSONObject(i)
+            val name = a.optString("name", "")
+            val dlUrl = a.optString("browser_download_url", "")
+            val size = a.optLong("size", 0L)
+            if (name.endsWith(".exe", ignoreCase = true) && exeUrl == null) {
+                exeUrl = dlUrl
+                exeName = name
+                exeSize = size
+            } else if (name.endsWith(".zip", ignoreCase = true) && zipUrl == null) {
+                zipUrl = dlUrl
+                zipName = name
+                zipSize = size
+            }
+        }
+        return AppReleaseInfo(
+            tagName = tag,
+            version = cleanVer,
+            notes = o.optString("body", ""),
+            htmlUrl = o.optString("html_url", "https://github.com/$repoFullName/releases"),
+            portableZipUrl = zipUrl,
+            portableZipName = zipName,
+            portableZipSizeBytes = zipSize,
+            installerExeUrl = exeUrl,
+            installerExeName = exeName,
+            installerExeSizeBytes = exeSize,
+            publishedAt = o.optString("published_at", "").take(10)
+        )
     }
 
     fun isNewerVersion(remoteVersion: String, currentVersion: String = BuildDesktopConfig.APP_VERSION): Boolean {
@@ -1014,4 +1050,58 @@ class GitHubDesktopClient {
             body.take(160)
         }
     }
+
+    suspend fun inspectProjectSource(sourcePath: File): ProjectInspection = withContext(Dispatchers.IO) {
+        val ignoredDirs = setOf(".git", ".gradle", "build", "node_modules", ".idea", "dist-out", "dist-out-installer")
+        val names = mutableListOf<String>()
+        var totalSize = 0L
+
+        if (sourcePath.isDirectory) {
+            sourcePath.walkTopDown()
+                .onEnter { dir -> dir.name !in ignoredDirs }
+                .filter { it.isFile }
+                .forEach { f ->
+                    names += f.relativeTo(sourcePath).invariantSeparatorsPath.lowercase()
+                    totalSize += f.length()
+                }
+        } else if (sourcePath.isFile && sourcePath.extension.equals("zip", ignoreCase = true)) {
+            totalSize = sourcePath.length()
+            java.util.zip.ZipInputStream(sourcePath.inputStream().buffered()).use { zis ->
+                var entry = zis.nextEntry
+                while (entry != null) {
+                    if (!entry.isDirectory) {
+                        val norm = entry.name.replace("\\", "/").lowercase()
+                        if (ignoredDirs.none { norm.contains("/$it/") || norm.startsWith("$it/") }) {
+                            names += norm
+                            if (entry.size > 0) totalSize += entry.size
+                        }
+                    }
+                    entry = zis.nextEntry
+                }
+            }
+        }
+
+        val hasWorkflow = names.any { it.contains(".github/workflows/") && (it.endsWith(".yml") || it.endsWith(".yaml")) }
+        val isFlutter = names.any { it.endsWith("pubspec.yaml") }
+        val isDesktopCompose = names.any { it.endsWith("desktop/build.gradle.kts") || it.contains("compose.desktop") }
+        val isAndroid = names.any { it.endsWith("androidmanifest.xml") || it.endsWith("app/build.gradle.kts") || it.endsWith("app/build.gradle") }
+        val isWeb = names.any { it.endsWith("index.html") } && !isAndroid && !isFlutter && !isDesktopCompose
+
+        val (framework, suggested) = when {
+            isFlutter -> "Flutter (Android / Multiplatform)" to BuildOutputType.APK_DEBUG
+            isDesktopCompose -> "Compose Multiplatform (Windows EXE)" to BuildOutputType.WINDOWS_APP
+            isAndroid -> "Android (Gradle / Kotlin)" to BuildOutputType.APK_DEBUG
+            isWeb -> "موقع ويب ثابت (HTML/CSS/JS)" to BuildOutputType.WINDOWS_APP
+            else -> "مشروع مخصص" to BuildOutputType.WINDOWS_APP
+        }
+
+        ProjectInspection(
+            detectedFramework = framework,
+            suggestedOutputType = suggested,
+            fileCount = names.size,
+            totalSizeBytes = totalSize,
+            hasExistingWorkflow = hasWorkflow
+        )
+    }
+
 }

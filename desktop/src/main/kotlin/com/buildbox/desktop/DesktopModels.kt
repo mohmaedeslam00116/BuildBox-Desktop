@@ -122,8 +122,35 @@ data class DesktopConfig(
     val token: String = "",
     val oauthClientId: String = "",
     val lastRepoFullName: String = "",
-    val downloadsDir: String = ""
+    val downloadsDir: String = "",
+    val lastSeenVersion: String = ""
 )
+
+data class WhatsNewHighlight(
+    val title: String,
+    val description: String
+)
+
+object WhatsNewCatalog {
+    val highlights = listOf(
+        WhatsNewHighlight(
+            title = "نافذة ما الجديد بعد التحديث",
+            description = "عرض تلقائي لأهم المزايا وملاحظات الإصدار فور تشغيل التطبيق بعد كل تحديث، مع إمكانية مراجعتها لاحقاً من الإعدادات."
+        ),
+        WhatsNewHighlight(
+            title = "السحب والإفلات والفحص التلقائي للمشاريع",
+            description = "اسحب مجلد المشروع أو ملف ZIP وأفلته داخل النافذة لاكتشاف نوع المشروع (Android / Flutter / Compose / Web) وتوليد سير العمل تلقائياً."
+        ),
+        WhatsNewHighlight(
+            title = "تحديث صامت تلقائي ومثبّت مخصص",
+            description = "تحميل التحديثات وتثبيتها بصمت دون إزعاج، مع مثبّت ومزيل تثبيت عربي داكن بالكامل يدعم اختصارات سطح المكتب وقائمة ابدأ."
+        ),
+        WhatsNewHighlight(
+            title = "تحسينات واجهة سطح المكتب",
+            description = "شريط عنوان مخصص مع تكبير يحترم شريط المهام، وأشرطة تمرير رأسية في جميع الشاشات، وبحث وفلاتر سريعة للمستودعات."
+        )
+    )
+}
 
 data class OAuthDevicePrompt(
     val deviceCode: String,
@@ -243,3 +270,12 @@ object DesktopLogAnalyzer {
         )
     }
 }
+
+
+data class ProjectInspection(
+    val detectedFramework: String,
+    val suggestedOutputType: BuildOutputType,
+    val fileCount: Int,
+    val totalSizeBytes: Long,
+    val hasExistingWorkflow: Boolean
+)

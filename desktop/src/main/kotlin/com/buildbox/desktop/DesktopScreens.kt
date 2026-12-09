@@ -363,6 +363,8 @@ private fun PlatformReadyRow(title: String, subtitle: String, accent: Color) {
 
 @Composable
 fun HomeUploadTab(
+    externalPath: String? = null,
+    onClearExternalPath: () -> Unit = {},
     client: GitHubDesktopClient,
     token: String,
     repos: List<RepoItem>,
@@ -383,6 +385,25 @@ fun HomeUploadTab(
     var isUploading by remember { mutableStateOf(false) }
     var uploadProgress by remember { mutableStateOf(0f) }
     var uploadDone by remember { mutableStateOf(false) }
+    var inspection by remember { mutableStateOf<ProjectInspection?>(null) }
+
+    LaunchedEffect(externalPath) {
+        if (!externalPath.isNullOrBlank()) {
+            selectedPath = externalPath
+            val f = File(externalPath)
+            if (repoName.isBlank()) repoName = sanitizeRepoName(if (f.isFile) f.nameWithoutExtension else f.name)
+            onClearExternalPath()
+        }
+    }
+
+    LaunchedEffect(selectedFile) {
+        inspection = if (selectedFile != null) {
+            runCatching { client.inspectProjectSource(selectedFile) }.getOrNull()
+        } else null
+        inspection?.let { info ->
+            outputType = info.suggestedOutputType
+        }
+    }
 
     val selectedFile = remember(selectedPath) {
         selectedPath.trim().takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
@@ -434,7 +455,7 @@ fun HomeUploadTab(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(Icons.Default.CloudUpload, null, tint = DesktopColors.BrandIndigoLight, modifier = Modifier.size(30.dp))
-                            Text("اضغط لاختيار ملف ZIP أو استخدم أزرار التصفح أدناه", color = DesktopColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text("اسحب وأفلت مجلد المشروع أو ملف ZIP هنا، أو اضغط للاختيار", color = DesktopColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             Text("يدعم مشاريع Flutter, Android, Compose Desktop, Electron, و HTML/CSS/JS", color = DesktopColors.TextSecondary, fontSize = 11.sp)
                         }
                     }
@@ -483,9 +504,19 @@ fun HomeUploadTab(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.CheckCircle, null, tint = DesktopColors.BrandTealLight, modifier = Modifier.size(16.dp))
-                                        Text("${f.name} ($sizeMb)", color = DesktopColors.TextPrimary, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Default.CheckCircle, null, tint = DesktopColors.BrandTealLight, modifier = Modifier.size(16.dp))
+                                            Text("${f.name} ($sizeMb)", color = DesktopColors.TextPrimary, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                                        }
+                                        inspection?.let { info ->
+                                            Text(
+                                                "النوع المكتشف: ${info.detectedFramework} • ${info.fileCount} ملف" +
+                                                    if (info.hasExistingWorkflow) " • يحتوي على Workflow جاهز" else "",
+                                                color = DesktopColors.BrandTealLight,
+                                                fontSize = 11.sp
+                                            )
+                                        }
                                     }
                                     IconButton(onClick = { selectedPath = "" }, modifier = Modifier.size(20.dp)) {
                                         Icon(Icons.Default.Close, null, tint = DesktopColors.TextSecondary, modifier = Modifier.size(14.dp))
@@ -535,9 +566,9 @@ fun HomeUploadTab(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         BuildOutputType.entries.forEach { type ->
                             val typeIcon = when (type) {
-                                BuildOutputType.ANDROID_APK -> Icons.Default.PhoneAndroid
+                                BuildOutputType.APK_DEBUG -> Icons.Default.BugReport
+                                BuildOutputType.APK_RELEASE -> Icons.Default.PhoneAndroid
                                 BuildOutputType.WINDOWS_APP -> Icons.Default.DesktopWindows
-                                BuildOutputType.WEB_PAGES -> Icons.Default.Language
                             }
                             AnimatedBuildBoxCard(
                                 selected = outputType == type,
@@ -1397,6 +1428,7 @@ fun SettingsTab(
     updateProgress: Int?,
     onCheckUpdates: () -> Unit,
     onOpenUpdateModal: () -> Unit,
+    onOpenWhatsNew: () -> Unit,
     downloadsDir: String,
     onPickDownloadsDir: (String) -> Unit,
     onSaveAndVerify: () -> Unit,
@@ -1537,6 +1569,11 @@ fun SettingsTab(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(onClick = onOpenWhatsNew) {
+                        Icon(Icons.Default.NewReleases, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("ما الجديد؟")
+                    }
                     OutlinedButton(onClick = onCheckUpdates, enabled = !isCheckingUpdate && updateProgress == null) {
                         Icon(Icons.Default.Refresh, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
@@ -1715,6 +1752,178 @@ private fun UpdateStatTile(label: String, value: String, modifier: Modifier = Mo
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(label, color = DesktopColors.TextSecondary, fontSize = 11.sp)
             Text(value, color = if (highlight) DesktopColors.BrandTealLight else DesktopColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
+        }
+    }
+}
+
+@Composable
+fun WhatsNewModalDialog(
+    previousVersion: String,
+    release: AppReleaseInfo?,
+    isLoading: Boolean,
+    onDismiss: () -> Unit,
+    onOpenReleasesPage: () -> Unit
+) {
+    val scrollState = rememberScrollState()
+    val remoteNotes = remember(release?.notes) {
+        release?.notes.orEmpty()
+            .lineSequence()
+            .map { it.trim().trimStart('-', '*', '•', '#').trim() }
+            .filter { it.isNotBlank() }
+            .take(8)
+            .toList()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.68f))
+            .clickable(onClick = onDismiss),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            color = DesktopColors.Surface,
+            shape = RoundedCornerShape(22.dp),
+            border = BorderStroke(1.dp, DesktopColors.BrandTeal.copy(alpha = 0.55f)),
+            shadowElevation = 28.dp,
+            modifier = Modifier
+                .widthIn(max = 620.dp)
+                .heightIn(max = 640.dp)
+                .fillMaxWidth()
+                .padding(24.dp)
+                .clickable(enabled = false) {}
+        ) {
+            Column(modifier = Modifier.padding(28.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        BuildBoxLogoTile(size = 46.dp, cornerRadius = 12.dp)
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Surface(color = DesktopColors.TealContainer, shape = RoundedCornerShape(999.dp)) {
+                                Text(
+                                    text = if (previousVersion.isNotBlank()) "تم التحديث بنجاح" else "ما الجديد في هذا الإصدار",
+                                    color = DesktopColors.BrandTealLight,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                )
+                            }
+                            Text(
+                                text = "BuildBox Desktop v${BuildDesktopConfig.APP_VERSION}",
+                                color = DesktopColors.TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp
+                            )
+                            if (previousVersion.isNotBlank()) {
+                                Text(
+                                    text = "تمت الترقية من v$previousVersion إلى v${BuildDesktopConfig.APP_VERSION}",
+                                    color = DesktopColors.TextSecondary,
+                                    fontSize = 12.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                        }
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, null, tint = DesktopColors.TextSecondary)
+                    }
+                }
+
+                Box(modifier = Modifier.weight(1f, fill = false).fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(scrollState)
+                            .padding(end = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (isLoading) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 2.dp,
+                                    color = DesktopColors.BrandTealLight
+                                )
+                                Text("جاري جلب ملاحظات الإصدار من GitHub...", color = DesktopColors.TextSecondary, fontSize = 12.sp)
+                            }
+                        } else if (remoteNotes.isNotEmpty()) {
+                            Surface(
+                                color = DesktopColors.SurfaceVariant.copy(alpha = 0.65f),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, DesktopColors.Border)
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        "ملاحظات الإصدار (${release?.tagName ?: "v${BuildDesktopConfig.APP_VERSION}"})",
+                                        color = DesktopColors.BrandTealLight,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    )
+                                    remoteNotes.forEach { line ->
+                                        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Icon(Icons.Default.NewReleases, null, tint = DesktopColors.BrandTealLight, modifier = Modifier.size(15.dp).padding(top = 2.dp))
+                                            Text(line, color = DesktopColors.TextPrimary, fontSize = 12.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Surface(
+                            color = DesktopColors.SurfaceVariant.copy(alpha = 0.45f),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, DesktopColors.Border)
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text("أبرز التحسينات والمميزات الجديدة", color = DesktopColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                WhatsNewCatalog.highlights.forEach { item ->
+                                    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Icon(
+                                            Icons.Default.CheckCircle,
+                                            null,
+                                            tint = DesktopColors.BrandTealLight,
+                                            modifier = Modifier.size(17.dp).padding(top = 2.dp)
+                                        )
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(item.title, color = DesktopColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                            Text(item.description, color = DesktopColors.TextSecondary, fontSize = 12.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    VerticalScrollbar(
+                        adapter = rememberScrollbarAdapter(scrollState),
+                        style = desktopScrollbarStyle(),
+                        modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight()
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onOpenReleasesPage) {
+                        Icon(Icons.Default.OpenInNew, null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("سجل الإصدارات على GitHub", fontSize = 12.sp)
+                    }
+                    AnimatedGradientButton(
+                        text = "ابدأ الاستخدام",
+                        icon = Icons.Default.CheckCircle,
+                        onClick = onDismiss
+                    )
+                }
+            }
         }
     }
 }
