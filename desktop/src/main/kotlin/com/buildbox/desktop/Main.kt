@@ -1730,14 +1730,57 @@ private fun CommandPaletteOverlay(
 }
 
 private fun pickFileOrDirectory(selectFolder: Boolean): File? {
-    val chooser = JFileChooser().apply {
-        fileSelectionMode = if (selectFolder) JFileChooser.DIRECTORIES_ONLY else JFileChooser.FILES_ONLY
-        if (!selectFolder) {
-            fileFilter = FileNameExtensionFilter("ملفات المشاريع المضغوطة (ZIP)", "zip")
+    val isWindows = System.getProperty("os.name").lowercase().contains("win")
+    if (!selectFolder) {
+        return try {
+            val fd = java.awt.FileDialog(null as java.awt.Frame?, "اختر ملف ZIP للمشروع", java.awt.FileDialog.LOAD).apply {
+                file = "*.zip"
+                setFilenameFilter { _, name -> name.endsWith(".zip", ignoreCase = true) }
+                isVisible = true
+            }
+            val dir = fd.directory
+            val file = fd.file
+            if (dir != null && file != null) File(dir, file) else null
+        } catch (_: Exception) {
+            null
         }
-        dialogTitle = if (selectFolder) "اختر مجلد المشروع" else "اختر ملف ZIP للمشروع"
     }
-    return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
+
+    if (isWindows) {
+        try {
+            val psScript = """
+                Add-Type -AssemblyName System.Windows.Forms
+                [System.Windows.Forms.Application]::EnableVisualStyles()
+                [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+                ${'$'}dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+                ${'$'}dlg.Description = 'Select Project Folder'
+                ${'$'}dlg.UseDescriptionForTitle = ${'$'}true
+                ${'$'}dlg.ShowNewFolderButton = ${'$'}true
+                if (${'$'}dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+                    Write-Output ${'$'}dlg.SelectedPath
+                }
+            """.trimIndent()
+            val proc = ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-Command", psScript)
+                .redirectErrorStream(false)
+                .start()
+            val selected = proc.inputStream.bufferedReader(Charsets.UTF_8).readText().trim()
+            proc.waitFor()
+            if (selected.isNotBlank()) return File(selected)
+            return null
+        } catch (_: Exception) {
+        }
+    }
+
+    return try {
+        javax.swing.UIManager.setLookAndFeel(javax.swing.UIManager.getSystemLookAndFeelClassName())
+        val chooser = JFileChooser().apply {
+            fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
+            dialogTitle = "اختر مجلد المشروع"
+        }
+        if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
+    } catch (_: Exception) {
+        null
+    }
 }
 
 private fun sanitizeRepoName(raw: String): String {

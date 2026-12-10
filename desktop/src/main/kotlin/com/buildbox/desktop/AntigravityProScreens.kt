@@ -27,6 +27,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -258,7 +260,7 @@ fun AntigravityQuickWorkspaceScreen(
                                 }
                             }
                             if (isUploading || uploadProgress > 0f) {
-                                AnimatedShimmerProgressBar(progress = uploadProgress, isIndeterminate = isUploading && uploadProgress < 0.25f)
+                                AnimatedShimmerProgressBar(progress = uploadProgress)
                             }
                             val logScroll = rememberLazyListState()
                             LaunchedEffect(uploadLogs.size) {
@@ -1248,8 +1250,8 @@ fun SecretsAndKeystoreTab(
                             fontSize = 11.5.sp
                         )
                         DesktopTextField(value = alias, onValueChange = { alias = it }, label = "اسم المفتاح (Key Alias)", monospace = true, modifier = Modifier.fillMaxWidth())
-                        DesktopTextField(value = storePass, onValueChange = { storePass = it }, label = "كلمة مرور Keystore (6+ أحرف)", isPassword = true, modifier = Modifier.fillMaxWidth())
-                        DesktopTextField(value = keyPass, onValueChange = { keyPass = it }, label = "كلمة مرور المفتاح (6+ أحرف)", isPassword = true, modifier = Modifier.fillMaxWidth())
+                        DesktopTextField(value = storePass, onValueChange = { storePass = it }, label = "كلمة مرور Keystore (6+ أحرف)", visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                        DesktopTextField(value = keyPass, onValueChange = { keyPass = it }, label = "كلمة مرور المفتاح (6+ أحرف)", visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                         AnimatedGradientButton(
                             text = if (isGenerating) "جاري الإنشاء والتشفير..." else "توليد Keystore ورفع الأسرار",
                             icon = Icons.Default.Key,
@@ -1287,7 +1289,7 @@ fun SecretsAndKeystoreTab(
                     Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("إضافة سر مخصص (GitHub Secret)", color = DesktopColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
                         DesktopTextField(value = customSecretName, onValueChange = { customSecretName = it }, label = "اسم السر (مثال: API_KEY)", monospace = true, modifier = Modifier.fillMaxWidth())
-                        DesktopTextField(value = customSecretVal, onValueChange = { customSecretVal = it }, label = "قيمة السر", isPassword = true, modifier = Modifier.fillMaxWidth())
+                        DesktopTextField(value = customSecretVal, onValueChange = { customSecretVal = it }, label = "قيمة السر", visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                         DesktopOutlinedButton(
                             text = if (isSavingSecret) "جاري الحفظ..." else "تشفير وحفظ السر",
                             icon = Icons.Default.Lock,
@@ -1560,7 +1562,7 @@ fun AntigravitySettingsModal(
                                         DesktopTextField(
                                             value = tokenInput,
                                             onValueChange = { tokenInput = it },
-                                            isPassword = !showToken,
+                                            visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
                                             monospace = true,
                                             label = "Token",
                                             modifier = Modifier.fillMaxWidth()
