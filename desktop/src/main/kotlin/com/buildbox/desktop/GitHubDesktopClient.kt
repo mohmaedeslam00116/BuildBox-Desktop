@@ -1640,10 +1640,17 @@ class GitHubDesktopClient {
             onLog("رفع ${files.size} ملفاً إلى $owner/$repo ($branch)...")
             val headSha = getHeadCommitSha(token, owner, repo, branch)
             val baseTreeSha = getCommitTreeSha(token, owner, repo, headSha)
-            val treeEntries = files.entries.map { (p, bytes) ->
-                p to createBlob(token, owner, repo, bytes)
+            val treeArray = JSONArray()
+            files.entries.forEach { (p, bytes) ->
+                val blobSha = createBlob(token, owner, repo, bytes)
+                treeArray.put(JSONObject().apply {
+                    put("path", p)
+                    put("mode", "100644")
+                    put("type", "blob")
+                    put("sha", blobSha)
+                })
             }
-            val newTreeSha = createTree(token, owner, repo, baseTreeSha, treeEntries)
+            val newTreeSha = createTree(token, owner, repo, baseTreeSha, treeArray)
             val newCommitSha = createCommit(token, owner, repo, "Scaffold ${template.id} via BuildBox", newTreeSha, headSha)
             updateRef(token, owner, repo, branch, newCommitSha)
             onLog("تم إنشاء المشروع وبدء النشر بنجاح.")
