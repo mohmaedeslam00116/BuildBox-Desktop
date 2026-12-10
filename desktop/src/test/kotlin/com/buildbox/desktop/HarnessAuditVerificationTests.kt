@@ -106,6 +106,35 @@ class HarnessAuditVerificationTests {
     }
 
     @Test
+    fun `collectProjectFiles strips repo wrapper directory without stripping src`() {
+        val tempDir = Files.createTempDirectory("bb_zip_wrapper_test").toFile()
+        try {
+            val zipFile = File(tempDir, "wrapped.zip")
+            val baos = ByteArrayOutputStream()
+            ZipOutputStream(baos).use { zos ->
+                zos.putNextEntry(ZipEntry("my-repo-main/src/Main.kt"))
+                zos.write("fun main() {}".toByteArray())
+                zos.closeEntry()
+
+                zos.putNextEntry(ZipEntry("my-repo-main/README.md"))
+                zos.write("# App".toByteArray())
+                zos.closeEntry()
+            }
+            zipFile.writeBytes(baos.toByteArray())
+
+            val client = GitHubDesktopClient(
+                configFile = File(tempDir, "cfg.json"),
+                secretVault = WindowsSecretVault(File(tempDir, "tok.dpapi"))
+            )
+            val collected = client.collectProjectFiles(zipFile)
+            assertTrue(collected.containsKey("src/Main.kt"))
+            assertTrue(collected.containsKey("README.md"))
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `sealed box produces valid 48 byte overhead base64 payload`() {
         val kpg = java.security.KeyPairGenerator.getInstance("X25519")
         val kp = kpg.generateKeyPair()

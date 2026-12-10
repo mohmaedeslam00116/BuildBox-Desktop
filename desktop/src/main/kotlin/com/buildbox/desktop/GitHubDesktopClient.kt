@@ -958,9 +958,18 @@ class GitHubDesktopClient(
                     entry = zis.nextEntry
                 }
             }
+            val nonWrapperDirs = setOf(
+                "src", "app", "desktop", "lib", "libs", "test", "tests",
+                "assets", "res", "docs", "gradle", ".github", "installer",
+                "installer-wpf", "scripts", "config", "public", "static", "resources"
+            )
             val topDirs = rawEntries.keys.mapNotNull { it.substringBefore('/', "").ifBlank { null } }.toSet()
             val allNested = rawEntries.keys.all { '/' in it }
-            val stripPrefix = if (allNested && topDirs.size == 1) "${topDirs.first()}/" else ""
+            val stripPrefix = if (allNested && topDirs.size == 1 && topDirs.first().lowercase() !in nonWrapperDirs) {
+                "${topDirs.first()}/"
+            } else {
+                ""
+            }
             for ((k, v) in rawEntries) {
                 val rel = if (stripPrefix.isNotEmpty()) k.removePrefix(stripPrefix) else k
                 if (rel.isNotBlank() && !SecretExclusionRules.isSensitiveUploadPath(rel)) {
