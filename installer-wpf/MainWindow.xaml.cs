@@ -239,7 +239,7 @@ namespace BuildBoxInstaller
             SlideDescText.Text = s.Desc;
 
             var grad = (System.Windows.Media.Brush)System.Windows.Application.Current.Resources["BrandGradient"];
-            var muted = new SolidColorBrush((System.Windows.Media.Color)ColorConverter.ConvertFromString("#323952"));
+            var muted = new SolidColorBrush((System.Windows.Media.Color)ColorConverter.ConvertFromString("#27272A"));
 
             Dot0.Width = idx == 0 ? 24 : 8; Dot0.Background = idx == 0 ? grad : muted;
             Dot1.Width = idx == 1 ? 24 : 8; Dot1.Background = idx == 1 ? grad : muted;

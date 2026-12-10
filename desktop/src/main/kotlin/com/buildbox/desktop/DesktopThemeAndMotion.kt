@@ -1,12 +1,12 @@
 package com.buildbox.desktop
 
-import androidx.compose.animation.*
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ScrollbarStyle
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollbarStyle
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -14,30 +14,23 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.input.pointer.PointerIcon
-import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.res.loadImageBitmap
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-
-val BrandGradient = Brush.linearGradient(
-    colors = listOf(DesktopColors.BrandIndigo, DesktopColors.BrandTeal)
-)
 
 fun loadBuildBoxLogo(): ImageBitmap? {
     return try {
@@ -49,6 +42,9 @@ fun loadBuildBoxLogo(): ImageBitmap? {
     }
 }
 
+/**
+ * Sharp Obsidian canvas (no decorative gradients or neon blobs).
+ */
 @Composable
 fun AmbientGlowBackground(content: @Composable BoxScope.() -> Unit) {
     Box(
@@ -56,116 +52,114 @@ fun AmbientGlowBackground(content: @Composable BoxScope.() -> Unit) {
             .fillMaxSize()
             .background(DesktopColors.Background)
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        DesktopColors.BrandIndigo.copy(alpha = 0.09f),
-                        Color.Transparent
-                    ),
-                    center = Offset(size.width * 0.85f, size.height * 0.12f),
-                    radius = size.maxDimension * 0.45f
-                ),
-                center = Offset(size.width * 0.85f, size.height * 0.12f),
-                radius = size.maxDimension * 0.45f
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        DesktopColors.BrandTeal.copy(alpha = 0.07f),
-                        Color.Transparent
-                    ),
-                    center = Offset(size.width * 0.15f, size.height * 0.88f),
-                    radius = size.maxDimension * 0.42f
-                ),
-                center = Offset(size.width * 0.15f, size.height * 0.88f),
-                radius = size.maxDimension * 0.42f
-            )
-        }
         content()
     }
 }
 
+/**
+ * Compact square `B` monogram badge or app logo tile matching Obsidian titlebar/sidebar.
+ */
 @Composable
-fun BuildBoxLogoTile(size: Dp = 44.dp, cornerRadius: Dp = 12.dp) {
-    val logo = remember { loadBuildBoxLogo() }
-    if (logo != null) {
-        Image(
-            bitmap = logo,
-            contentDescription = "BuildBox",
-            modifier = Modifier
-                .size(size)
-                .clip(RoundedCornerShape(cornerRadius))
-        )
-    } else {
+fun BuildBoxLogoTile(size: Dp = 20.dp, cornerRadius: Dp = 4.dp, useMonogram: Boolean = true) {
+    if (useMonogram) {
         Box(
             modifier = Modifier
                 .size(size)
                 .clip(RoundedCornerShape(cornerRadius))
-                .background(BrandGradient),
+                .background(DesktopColors.Primary),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Default.RocketLaunch, contentDescription = "BuildBox", tint = Color.White)
+            Text(
+                text = "B",
+                color = DesktopColors.OnPrimary,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                fontSize = (size.value * 0.54f).sp
+            )
+        }
+    } else {
+        val logo = remember { loadBuildBoxLogo() }
+        if (logo != null) {
+            Image(
+                bitmap = logo,
+                contentDescription = "BuildBox",
+                modifier = Modifier
+                    .size(size)
+                    .clip(RoundedCornerShape(cornerRadius))
+            )
+        } else {
+            BuildBoxLogoTile(size = size, cornerRadius = cornerRadius, useMonogram = true)
         }
     }
 }
 
+/**
+ * Crisp off-white primary CTA (`#F4F4F5` on `#09090B`) with 120ms hover transition.
+ */
 @Composable
 fun AnimatedGradientButton(
     text: String,
     icon: ImageVector? = null,
     enabled: Boolean = true,
+    height: Dp = 36.dp,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
     val isHovered by interaction.collectIsHoveredAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (enabled && isHovered) 1.015f else 1f,
-        animationSpec = tween(150, easing = FastOutSlowInEasing)
+    val bgColor by animateColorAsState(
+        targetValue = when {
+            !enabled -> DesktopColors.SurfaceVariant
+            isHovered -> Color(0xFFE4E4E7)
+            else -> DesktopColors.Primary
+        },
+        animationSpec = tween(120, easing = FastOutSlowInEasing)
     )
 
     Box(
         modifier = modifier
-            .scale(scale)
-            .height(48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(
-                brush = if (enabled) BrandGradient else Brush.linearGradient(
-                    listOf(DesktopColors.SurfaceVariant, DesktopColors.SurfaceVariant)
-                )
+            .height(height)
+            .clip(RoundedCornerShape(6.dp))
+            .background(bgColor)
+            .then(
+                if (!enabled) Modifier.border(1.dp, DesktopColors.Border, RoundedCornerShape(6.dp))
+                else Modifier
             )
             .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
             .hoverable(interaction)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (icon != null) {
                 Icon(
                     icon,
                     contentDescription = null,
-                    tint = if (enabled) Color.White else DesktopColors.TextSecondary,
-                    modifier = Modifier.size(18.dp)
+                    tint = if (enabled) DesktopColors.OnPrimary else DesktopColors.TextSecondary,
+                    modifier = Modifier.size(16.dp)
                 )
             }
             Text(
                 text = text,
-                color = if (enabled) Color.White else DesktopColors.TextSecondary,
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.sp
+                color = if (enabled) DesktopColors.OnPrimary else DesktopColors.TextSecondary,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp
             )
         }
     }
 }
 
+/**
+ * Flat Obsidian panel/card with 1px `#242429` border and 8dp sharp geometry.
+ */
 @Composable
 fun AnimatedBuildBoxCard(
     selected: Boolean = false,
+    cornerRadius: Dp = 8.dp,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
@@ -176,92 +170,71 @@ fun AnimatedBuildBoxCard(
     val borderColor by animateColorAsState(
         targetValue = when {
             selected -> DesktopColors.BrandIndigoLight
-            isHovered && onClick != null -> DesktopColors.BrandIndigoLight.copy(alpha = 0.45f)
+            isHovered && onClick != null -> DesktopColors.TextSecondary.copy(alpha = 0.4f)
             else -> DesktopColors.Border
         },
-        animationSpec = tween(150)
+        animationSpec = tween(120)
     )
 
     val containerColor by animateColorAsState(
         targetValue = when {
-            selected -> DesktopColors.PrimaryContainer.copy(alpha = 0.65f)
-            isHovered && onClick != null -> DesktopColors.SurfaceVariant.copy(alpha = 0.72f)
+            selected -> DesktopColors.SurfaceVariant
+            isHovered && onClick != null -> DesktopColors.SurfaceVariant.copy(alpha = 0.65f)
             else -> DesktopColors.Surface
         },
-        animationSpec = tween(150)
+        animationSpec = tween(120)
     )
 
     Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .then(if (onClick != null) Modifier.pointerHoverIcon(PointerIcon.Hand).hoverable(interaction).clickable(onClick = onClick) else Modifier),
+            .clip(RoundedCornerShape(cornerRadius))
+            .then(
+                if (onClick != null)
+                    Modifier.pointerHoverIcon(PointerIcon.Hand).hoverable(interaction).clickable(onClick = onClick)
+                else Modifier
+            ),
         color = containerColor,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
+        shape = RoundedCornerShape(cornerRadius),
+        border = BorderStroke(1.dp, borderColor),
         content = { Column(content = content) }
     )
 }
 
 @Composable
-fun PulsingStatusDot(color: Color, size: Dp = 8.dp) {
+fun PulsingStatusDot(color: Color, size: Dp = 6.dp) {
     val infinite = rememberInfiniteTransition()
     val alpha by infinite.animateFloat(
         initialValue = 1f,
-        targetValue = 0.3f,
+        targetValue = 0.35f,
         animationSpec = infiniteRepeatable(
             animation = tween(900, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         )
     )
-    val scale by infinite.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        )
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(color.copy(alpha = alpha))
     )
-    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(size * 1.8f)) {
-        Box(
-            modifier = Modifier
-                .size(size)
-                .scale(scale)
-                .clip(CircleShape)
-                .background(color.copy(alpha = alpha * 0.45f))
-        )
-        Box(
-            modifier = Modifier
-                .size(size)
-                .clip(CircleShape)
-                .background(color)
-        )
-    }
 }
 
 @Composable
 fun AnimatedShimmerProgressBar(
     progress: Float,
+    color: Color = DesktopColors.BrandIndigoLight,
     modifier: Modifier = Modifier
 ) {
     val clamped = progress.coerceIn(0f, 1f)
     val animProgress by animateFloatAsState(
         targetValue = clamped,
-        animationSpec = tween(350, easing = FastOutSlowInEasing)
-    )
-    val infinite = rememberInfiniteTransition()
-    val shimmerOffset by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        )
+        animationSpec = tween(250, easing = FastOutSlowInEasing)
     )
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(8.dp)
+            .height(6.dp)
             .clip(RoundedCornerShape(999.dp))
             .background(DesktopColors.SurfaceVariant)
     ) {
@@ -270,15 +243,7 @@ fun AnimatedShimmerProgressBar(
                 .fillMaxHeight()
                 .fillMaxWidth(animProgress)
                 .clip(RoundedCornerShape(999.dp))
-                .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(
-                            DesktopColors.BrandIndigo,
-                            DesktopColors.BrandTeal,
-                            DesktopColors.BrandTealLight.copy(alpha = 0.7f + 0.3f * shimmerOffset)
-                        )
-                    )
-                )
+                .background(color)
         )
     }
 }
@@ -288,36 +253,36 @@ fun SkeletonListPlaceholder(count: Int = 4) {
     val infinite = rememberInfiniteTransition()
     val alpha by infinite.animateFloat(
         initialValue = 0.35f,
-        targetValue = 0.75f,
+        targetValue = 0.7f,
         animationSpec = infiniteRepeatable(
             animation = tween(850, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         )
     )
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         repeat(count) {
             Surface(
                 color = DesktopColors.Surface,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(6.dp),
                 border = BorderStroke(1.dp, DesktopColors.Border),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(0.38f)
-                            .height(16.dp)
-                            .clip(RoundedCornerShape(6.dp))
+                            .fillMaxWidth(0.35f)
+                            .height(14.dp)
+                            .clip(RoundedCornerShape(4.dp))
                             .background(DesktopColors.SurfaceVariant.copy(alpha = alpha))
                     )
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(0.7f)
-                            .height(12.dp)
-                            .clip(RoundedCornerShape(6.dp))
+                            .fillMaxWidth(0.65f)
+                            .height(10.dp)
+                            .clip(RoundedCornerShape(4.dp))
                             .background(DesktopColors.SurfaceVariant.copy(alpha = alpha * 0.75f))
                     )
                 }
@@ -326,6 +291,9 @@ fun SkeletonListPlaceholder(count: Int = 4) {
     }
 }
 
+/**
+ * Obsidian Toast Stack (Screen 7) with right semantic accent border.
+ */
 @Composable
 fun ToastHostOverlay(
     toasts: List<ToastMessage>,
@@ -333,50 +301,54 @@ fun ToastHostOverlay(
     modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = modifier.padding(20.dp),
+        modifier = modifier.padding(start = 16.dp, end = 16.dp, bottom = 36.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         horizontalAlignment = Alignment.End
     ) {
         toasts.forEach { toast ->
-            val (bg, border, icon, iconTint) = when (toast.type) {
-                ToastType.SUCCESS -> Quad(
-                    DesktopColors.SuccessContainer,
-                    DesktopColors.SuccessGreen.copy(alpha = 0.45f),
-                    Icons.Default.CheckCircle,
-                    DesktopColors.SuccessGreen
-                )
-                ToastType.ERROR -> Quad(
-                    DesktopColors.ErrorContainer,
-                    DesktopColors.ErrorRed.copy(alpha = 0.45f),
-                    Icons.Default.Error,
-                    DesktopColors.ErrorRed
-                )
-                ToastType.INFO -> Quad(
-                    DesktopColors.PrimaryContainer,
-                    DesktopColors.BrandIndigoLight.copy(alpha = 0.45f),
-                    Icons.Default.Info,
-                    DesktopColors.BrandIndigoLight
-                )
+            val accentColor = when (toast.type) {
+                ToastType.SUCCESS -> DesktopColors.SuccessGreen
+                ToastType.ERROR -> DesktopColors.ErrorRed
+                ToastType.INFO -> DesktopColors.BrandIndigoLight
             }
 
             Surface(
-                color = bg,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, border),
-                shadowElevation = 8.dp
+                color = DesktopColors.Surface,
+                shape = RoundedCornerShape(6.dp),
+                border = BorderStroke(1.dp, DesktopColors.Border),
+                shadowElevation = 12.dp
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.height(IntrinsicSize.Min),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(18.dp))
-                    Text(toast.text, color = DesktopColors.TextPrimary, fontSize = 13.sp)
-                    IconButton(
-                        onClick = { onDismiss(toast.id) },
-                        modifier = Modifier.size(20.dp)
+                    Box(
+                        modifier = Modifier
+                            .width(3.dp)
+                            .fillMaxHeight()
+                            .background(accentColor)
+                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "إغلاق", tint = DesktopColors.TextSecondary, modifier = Modifier.size(14.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(accentColor)
+                        )
+                        Text(toast.text, color = DesktopColors.TextPrimary, fontSize = 12.5.sp)
+                        Text(
+                            text = "إغلاق",
+                            color = DesktopColors.TextSecondary,
+                            fontSize = 11.5.sp,
+                            modifier = Modifier
+                                .pointerHoverIcon(PointerIcon.Hand)
+                                .clickable { onDismiss(toast.id) }
+                                .padding(horizontal = 4.dp)
+                        )
                     }
                 }
             }
@@ -384,21 +356,21 @@ fun ToastHostOverlay(
     }
 }
 
-private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
-
-
 @Composable
 fun desktopScrollbarStyle(): ScrollbarStyle {
     return ScrollbarStyle(
         minimalHeight = 28.dp,
-        thickness = 8.dp,
-        shape = RoundedCornerShape(4.dp),
-        hoverDurationMillis = 300,
-        unhoverColor = DesktopColors.Border.copy(alpha = 0.85f),
-        hoverColor = DesktopColors.BrandIndigoLight
+        thickness = 6.dp,
+        shape = RoundedCornerShape(3.dp),
+        hoverDurationMillis = 200,
+        unhoverColor = DesktopColors.Border,
+        hoverColor = DesktopColors.TextSecondary
     )
 }
 
+/**
+ * Compact 34dp–38dp IDE-style input field with 4dp sharp corners.
+ */
 @Composable
 fun DesktopTextField(
     value: String,
@@ -407,6 +379,7 @@ fun DesktopTextField(
     modifier: Modifier = Modifier,
     readOnly: Boolean = false,
     singleLine: Boolean = true,
+    monospace: Boolean = false,
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingIcon: (@Composable () -> Unit)? = null,
     visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None
@@ -416,21 +389,26 @@ fun DesktopTextField(
         onValueChange = onValueChange,
         readOnly = readOnly,
         singleLine = singleLine,
-        label = { Text(label, fontSize = 12.sp) },
+        textStyle = TextStyle(
+            fontSize = 12.5.sp,
+            fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
+            color = DesktopColors.TextPrimary
+        ),
+        label = { Text(label, fontSize = 11.5.sp) },
         leadingIcon = leadingIcon,
         trailingIcon = trailingIcon,
         visualTransformation = visualTransformation,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(4.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = DesktopColors.Background,
-            unfocusedContainerColor = DesktopColors.Background.copy(alpha = 0.85f),
+            unfocusedContainerColor = DesktopColors.Background,
             focusedBorderColor = DesktopColors.BrandIndigoLight,
             unfocusedBorderColor = DesktopColors.Border,
             focusedLabelColor = DesktopColors.BrandIndigoLight,
             unfocusedLabelColor = DesktopColors.TextSecondary,
             focusedTextColor = DesktopColors.TextPrimary,
             unfocusedTextColor = DesktopColors.TextPrimary,
-            cursorColor = DesktopColors.BrandTealLight
+            cursorColor = DesktopColors.BrandIndigoLight
         ),
         modifier = modifier
     )
@@ -441,25 +419,122 @@ fun DesktopOutlinedButton(
     text: String,
     icon: ImageVector? = null,
     enabled: Boolean = true,
+    height: Dp = 32.dp,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val isHovered by interaction.collectIsHoveredAsState()
+    val borderColor by animateColorAsState(
+        if (enabled && isHovered) DesktopColors.TextSecondary.copy(alpha = 0.45f) else DesktopColors.Border,
+        tween(120)
+    )
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, DesktopColors.Border),
+        shape = RoundedCornerShape(4.dp),
+        border = BorderStroke(1.dp, borderColor),
         colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = DesktopColors.SurfaceVariant.copy(alpha = 0.55f),
-            contentColor = DesktopColors.TextPrimary
+            containerColor = DesktopColors.SurfaceVariant,
+            contentColor = DesktopColors.TextPrimary,
+            disabledContainerColor = DesktopColors.SurfaceVariant.copy(alpha = 0.5f),
+            disabledContentColor = DesktopColors.TextSecondary
         ),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-        modifier = modifier.height(44.dp).pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+        modifier = modifier
+            .height(height)
+            .hoverable(interaction)
+            .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = DesktopColors.BrandTealLight)
-            Spacer(Modifier.width(8.dp))
+            Icon(
+                icon,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+                tint = if (enabled) DesktopColors.TextSecondary else DesktopColors.TextMuted
+            )
+            Spacer(Modifier.width(6.dp))
         }
-        Text(text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Text(text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+fun DesktopKbdBadge(text: String, modifier: Modifier = Modifier) {
+    Surface(
+        color = DesktopColors.SurfaceVariant,
+        shape = RoundedCornerShape(4.dp),
+        border = BorderStroke(1.dp, DesktopColors.Border),
+        modifier = modifier
+    ) {
+        Text(
+            text = text,
+            color = DesktopColors.TextSecondary,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 10.sp,
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+        )
+    }
+}
+
+@Composable
+fun DesktopToolbarHeader(
+    title: String,
+    subtitle: String? = null,
+    badgeText: String? = null,
+    badgeColor: Color = DesktopColors.TextSecondary,
+    actions: @Composable RowScope.() -> Unit = {}
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .background(DesktopColors.Surface.copy(alpha = 0.65f))
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.weight(1f, fill = false)
+        ) {
+            Text(
+                text = title,
+                color = DesktopColors.TextPrimary,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text("|", color = DesktopColors.Border, fontSize = 13.sp)
+                Text(
+                    text = subtitle,
+                    color = DesktopColors.TextSecondary,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    maxLines = 1
+                )
+            }
+            if (!badgeText.isNullOrBlank()) {
+                Surface(
+                    color = DesktopColors.SurfaceVariant,
+                    shape = RoundedCornerShape(4.dp),
+                    border = BorderStroke(1.dp, DesktopColors.Border)
+                ) {
+                    Text(
+                        text = badgeText,
+                        color = badgeColor,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            content = actions
+        )
     }
 }

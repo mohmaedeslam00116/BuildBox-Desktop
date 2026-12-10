@@ -12,109 +12,98 @@
         FontFamily="Segoe UI, Tahoma, Arial"
         KeyDown="Window_KeyDown">
 
-    <Border x:Name="RootBorder" CornerRadius="16" Background="#0E1017" BorderBrush="#232838" BorderThickness="1"
+    <Border x:Name="RootBorder" CornerRadius="16" Background="#09090B" BorderBrush="#1AFFFFFF" BorderThickness="1"
             ClipToBounds="True" MouseLeftButtonDown="Window_MouseLeftButtonDown">
         <Grid>
-            <!-- Ambient Background Glow -->
-            <Ellipse x:Name="AmbientGlow" Width="300" Height="300" HorizontalAlignment="Center" VerticalAlignment="Top"
-                     Margin="0,36,0,0" IsHitTestVisible="False" Opacity="0.22">
+            <!-- Subtle Editorial Top White Glow -->
+            <Ellipse x:Name="AmbientGlow" Width="380" Height="220" HorizontalAlignment="Center" VerticalAlignment="Top"
+                     Margin="0,-70,0,0" IsHitTestVisible="False" Opacity="0.10">
                 <Ellipse.Fill>
                     <RadialGradientBrush>
-                        <GradientStop Color="#6C5CE7" Offset="0"/>
-                        <GradientStop Color="#00D1FF" Offset="0.5"/>
-                        <GradientStop Color="#000E1017" Offset="1"/>
+                        <GradientStop Color="#FFFFFF" Offset="0"/>
+                        <GradientStop Color="#44FFFFFF" Offset="0.45"/>
+                        <GradientStop Color="#0009090B" Offset="1"/>
                     </RadialGradientBrush>
                 </Ellipse.Fill>
                 <Ellipse.Effect>
-                    <BlurEffect Radius="55"/>
+                    <BlurEffect Radius="50"/>
                 </Ellipse.Effect>
             </Ellipse>
 
             <!-- SCREEN 1: WELCOME -->
-            <Grid x:Name="ViewWelcome" Margin="32" Visibility="Visible">
+            <Grid x:Name="ViewWelcome" Margin="32,26,32,26" Visibility="Visible">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <!-- Top Bar -->
+                <!-- Top Chrome: Frosted Window Pill + Monospace Eyebrow -->
                 <Grid Grid.Row="0">
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" FlowDirection="LeftToRight">
-                        <Button Style="{StaticResource WinCtrlBtn}" Click="Minimize_Click" ToolTip="تصغير" Margin="0,0,6,0">
-                            <Path Data="M 3,8 L 11,8" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="14" Height="14"/>
-                        </Button>
-                        <Button Style="{StaticResource WinCloseBtn}" Click="Close_Click" ToolTip="إغلاق">
-                            <Path Data="M 3,3 L 11,11 M 11,3 L 3,11" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="14" Height="14"/>
-                        </Button>
-                    </StackPanel>
-                    <Border HorizontalAlignment="Right" Background="#171A24" BorderBrush="#252A3A" BorderThickness="1" CornerRadius="12" Padding="10,4" FlowDirection="LeftToRight">
-                        <TextBlock x:Name="VersionBadgeWelcome" Text="v2.0.0" FontFamily="Consolas" FontSize="11" Foreground="#94A3B8"/>
+                    <Border HorizontalAlignment="Left" Background="#3D908B7E" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="16" Padding="4" FlowDirection="LeftToRight">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Style="{StaticResource WinCtrlBtn}" Click="Minimize_Click" ToolTip="تصغير" Margin="0,0,4,0">
+                                <Path Data="M 3,8 L 11,8" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="12" Height="12"/>
+                            </Button>
+                            <Button Style="{StaticResource WinCloseBtn}" Click="Close_Click" ToolTip="إغلاق">
+                                <Path Data="M 3,3 L 11,11 M 11,3 L 3,11" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="12" Height="12"/>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+                    <Border HorizontalAlignment="Right" Background="#111114" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="12" Padding="12,5" FlowDirection="LeftToRight">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="BUILDBOX · " FontFamily="Consolas" FontSize="10.5" FontWeight="SemiBold" Foreground="#71717A"/>
+                            <TextBlock x:Name="VersionBadgeWelcome" Text="v2.0.0" FontFamily="Consolas" FontSize="10.5" Foreground="#F4F4F5"/>
+                        </StackPanel>
                     </Border>
                 </Grid>
 
                 <!-- Center Hero -->
                 <StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center">
-                    <!-- Animated Logo + Motion Lines -->
-                    <Grid HorizontalAlignment="Center" Margin="0,0,0,20">
-                        <StackPanel Orientation="Vertical" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-34,0,0,0" Opacity="0.65">
-                            <Border Width="16" Height="2" CornerRadius="1" Background="#00D1FF" Margin="0,0,0,6" HorizontalAlignment="Right"/>
-                            <Border Width="24" Height="2" CornerRadius="1" Background="#6C5CE7" Margin="0,0,0,6" HorizontalAlignment="Right"/>
-                            <Border Width="12" Height="2" CornerRadius="1" Background="#00D1FF" HorizontalAlignment="Right"/>
-                        </StackPanel>
+                    <Border x:Name="WelcomeLogoTile" Width="68" Height="68" CornerRadius="16" Background="#F4F4F5" RenderTransformOrigin="0.5,0.5" Margin="0,0,0,18">
+                        <Border.RenderTransform>
+                            <TranslateTransform x:Name="LogoFloatTransform" Y="0"/>
+                        </Border.RenderTransform>
+                        <Border.Effect>
+                            <DropShadowEffect Color="#FFFFFF" BlurRadius="26" ShadowDepth="0" Opacity="0.18"/>
+                        </Border.Effect>
+                        <TextBlock Text="B" FontFamily="Consolas" FontSize="34" FontWeight="Bold" Foreground="#09090B" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
 
-                        <Border x:Name="WelcomeLogoTile" Width="80" Height="80" CornerRadius="20" Background="{StaticResource BrandGradientDiag}" RenderTransformOrigin="0.5,0.5">
-                            <Border.RenderTransform>
-                                <TranslateTransform x:Name="LogoFloatTransform" Y="0"/>
-                            </Border.RenderTransform>
-                            <Border.Effect>
-                                <DropShadowEffect Color="#6C5CE7" BlurRadius="32" ShadowDepth="6" Opacity="0.45"/>
-                            </Border.Effect>
-                            <Path Data="M12,2.5C12,2.5 16.8,6.5 16.8,12.5C16.8,14.5 16.1,16.5 15.2,18L8.8,18C7.9,16.5 7.2,14.5 7.2,12.5C7.2,6.5 12,2.5 12,2.5ZM12,8.5A2,2 0 1,0 12,12.5A2,2 0 1,0 12,8.5ZM7.2,14L4,16.5L5.5,19L8.3,17.5M16.8,14L20,16.5L18.5,19L15.7,17.5M10,19.5L12,22L14,19.5Z"
-                                  Fill="#FFFFFF" Width="38" Height="38" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-
-                        <StackPanel Orientation="Vertical" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,-34,0" Opacity="0.65">
-                            <Border Width="12" Height="2" CornerRadius="1" Background="#6C5CE7" Margin="0,0,0,6" HorizontalAlignment="Left"/>
-                            <Border Width="24" Height="2" CornerRadius="1" Background="#00D1FF" Margin="0,0,0,6" HorizontalAlignment="Left"/>
-                            <Border Width="16" Height="2" CornerRadius="1" Background="#6C5CE7" HorizontalAlignment="Left"/>
-                        </StackPanel>
-                    </Grid>
-
-                    <TextBlock HorizontalAlignment="Center" FontSize="28" FontWeight="Bold" Foreground="#F1F5F9" Margin="0,0,0,6">
+                    <TextBlock HorizontalAlignment="Center" FontSize="28" FontWeight="Bold" Foreground="#F4F4F5" Margin="0,0,0,8">
                         <Run Text="مرحباً بك في "/>
                         <Run Text="BuildBox" FlowDirection="LeftToRight"/>
                     </TextBlock>
-                    <TextBlock Text="مصنع التطبيقات والمواقع — حوّل مشاريعك إلى تطبيقات حقيقية بضغطة واحدة"
-                               HorizontalAlignment="Center" FontSize="14" Foreground="#94A3B8" Margin="0,0,0,22"/>
+                    <TextBlock Text="مصنع التطبيقات والمواقع — حوّل مشاريعك إلى تطبيقات APK و EXE بضغطة واحدة"
+                               HorizontalAlignment="Center" FontSize="13.5" Foreground="#A1A1AA" Margin="0,0,0,20"/>
 
-                    <Border x:Name="UpgradeBadge" Visibility="Collapsed" Background="#171A24" BorderBrush="#4D00D1FF" BorderThickness="1" CornerRadius="10" Padding="12,5" Margin="0,0,0,12" HorizontalAlignment="Center">
-                        <TextBlock x:Name="UpgradeBadgeText" Text="تحديث من v2.0.0" FontSize="12" Foreground="#00D1FF"/>
+                    <Border x:Name="UpgradeBadge" Visibility="Collapsed" Background="#111114" BorderBrush="#3360A5FA" BorderThickness="1" CornerRadius="14" Padding="14,5" Margin="0,0,0,14" HorizontalAlignment="Center">
+                        <TextBlock x:Name="UpgradeBadgeText" Text="تحديث من v2.0.0" FontSize="12" Foreground="#60A5FA"/>
                     </Border>
 
-                    <Button Style="{StaticResource PrimaryGradBtn}" Width="280" Height="48" Click="StartInstall_Click">
+                    <Button Style="{StaticResource PrimaryGradBtn}" Width="260" Height="44" Click="StartInstall_Click">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Path Data="M12,3V15M12,15L7,10M12,15L17,10M4,19H20" Stroke="#FFFFFF" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="18" Height="18" Stretch="Uniform" Margin="0,0,8,0"/>
-                            <TextBlock x:Name="WelcomeInstallBtnText" Text="تثبيت" FontSize="15" FontWeight="SemiBold"/>
+                            <Path Data="M12,3V15M12,15L7,10M12,15L17,10M4,19H20" Stroke="#09090B" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="16" Height="16" Stretch="Uniform" Margin="0,0,8,0"/>
+                            <TextBlock x:Name="WelcomeInstallBtnText" Text="تثبيت BuildBox" FontSize="14" FontWeight="SemiBold"/>
                         </StackPanel>
                     </Button>
 
                     <Button Background="Transparent" BorderThickness="0" Cursor="Hand" HorizontalAlignment="Center" Margin="0,12,0,0" Click="GoAdvanced_Click">
-                        <TextBlock Text="خيارات متقدمة" FontSize="13" FontWeight="Medium" Foreground="#00D1FF"/>
+                        <TextBlock Text="خيارات التثبيت المتقدمة" FontSize="12.5" FontWeight="Medium" Foreground="#A1A1AA"/>
                     </Button>
                 </StackPanel>
 
                 <!-- Footer -->
-                <TextBlock Grid.Row="2" HorizontalAlignment="Center" FontSize="11.5" Foreground="#64748B">
+                <TextBlock Grid.Row="2" HorizontalAlignment="Center" FontSize="11.5" Foreground="#71717A">
                     <Run Text="بالضغط على تثبيت فأنت توافق على "/>
-                    <Hyperlink Click="GoTerms_Click" Foreground="#94A3B8" TextDecorations="Underline">
-                        <Run Text="شروط الاستخدام"/>
+                    <Hyperlink Click="GoTerms_Click" Foreground="#F4F4F5" TextDecorations="Underline">
+                        <Run Text="شروط الاستخدام والترخيص"/>
                     </Hyperlink>
                 </TextBlock>
             </Grid>
 
             <!-- SCREEN 2: ADVANCED OPTIONS -->
-            <Grid x:Name="ViewAdvanced" Margin="32" Visibility="Collapsed">
+            <Grid x:Name="ViewAdvanced" Margin="32,26,32,26" Visibility="Collapsed">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
@@ -123,77 +112,72 @@
 
                 <Grid Grid.Row="0">
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <Border Width="36" Height="36" CornerRadius="10" Background="{StaticResource BrandGradientDiag}" Margin="0,0,12,0">
-                            <Path Data="M4,8H14M18,8H20M14,5V11M4,16H8M12,16H20M8,13V19" Stroke="#FFFFFF" StrokeThickness="1.8" StrokeStartLineCap="Round" Width="18" Height="18" Stretch="Uniform"/>
+                        <Border Background="#3D908B7E" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="16" Padding="4" FlowDirection="LeftToRight" Margin="0,0,14,0">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource WinCtrlBtn}" Click="Minimize_Click" Margin="0,0,4,0">
+                                    <Path Data="M 3,8 L 11,8" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" Width="12" Height="12"/>
+                                </Button>
+                                <Button Style="{StaticResource WinCloseBtn}" Click="Close_Click">
+                                    <Path Data="M 3,3 L 11,11 M 11,3 L 3,11" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" Width="12" Height="12"/>
+                                </Button>
+                            </StackPanel>
                         </Border>
                         <StackPanel>
-                            <TextBlock Text="خيارات التثبيت المتقدمة" FontSize="18" FontWeight="Bold" Foreground="#F1F5F9"/>
-                            <TextBlock Text="تخصيص مسار التثبيت والاختصارات" FontSize="12" Foreground="#94A3B8"/>
+                            <TextBlock Text="خيارات التثبيت المتقدمة" FontSize="17" FontWeight="Bold" Foreground="#F4F4F5"/>
+                            <TextBlock Text="تخصيص مسار التثبيت والاختصارات" FontSize="12" Foreground="#A1A1AA"/>
                         </StackPanel>
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" FlowDirection="LeftToRight" VerticalAlignment="Top">
-                        <Button Style="{StaticResource WinCtrlBtn}" Click="Minimize_Click" Margin="0,0,6,0">
-                            <Path Data="M 3,8 L 11,8" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" Width="14" Height="14"/>
-                        </Button>
-                        <Button Style="{StaticResource WinCloseBtn}" Click="Close_Click">
-                            <Path Data="M 3,3 L 11,11 M 11,3 L 3,11" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" Width="14" Height="14"/>
-                        </Button>
-                    </StackPanel>
+                    <Border HorizontalAlignment="Right" VerticalAlignment="Center" Background="#111114" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="12" Padding="10,4" FlowDirection="LeftToRight">
+                        <TextBlock Text="ADVANCED OPTIONS" FontFamily="Consolas" FontSize="10" Foreground="#71717A"/>
+                    </Border>
                 </Grid>
 
                 <StackPanel Grid.Row="1" VerticalAlignment="Center">
                     <!-- Install Folder Card -->
-                    <Border Background="#171A24" BorderBrush="#252A3A" BorderThickness="1" CornerRadius="14" Padding="16" Margin="0,0,0,14">
+                    <Border Background="#111114" BorderBrush="#14FFFFFF" BorderThickness="1" CornerRadius="16" Padding="16" Margin="0,0,0,12">
                         <StackPanel>
                             <Grid Margin="0,0,0,8">
-                                <TextBlock Text="مجلد التثبيت" FontSize="13" FontWeight="SemiBold" Foreground="#F1F5F9" HorizontalAlignment="Left"/>
-                                <TextBlock x:Name="RequiredSpaceText" Text="المساحة المطلوبة: 142 MB" FontSize="11.5" FontFamily="Consolas" Foreground="#00D1FF" HorizontalAlignment="Right"/>
+                                <TextBlock Text="مجلد التثبيت" FontSize="13" FontWeight="SemiBold" Foreground="#F4F4F5" HorizontalAlignment="Left"/>
+                                <TextBlock x:Name="RequiredSpaceText" Text="المساحة المطلوبة: 142 MB" FontSize="11" FontFamily="Consolas" Foreground="#60A5FA" HorizontalAlignment="Right"/>
                             </Grid>
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <Border Grid.Column="0" Background="#0E1017" BorderBrush="#252A3A" BorderThickness="1" CornerRadius="10" Height="40" Margin="0,0,8,0">
+                                <Border Grid.Column="0" Background="#09090B" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="20" Height="40" Margin="0,0,8,0">
                                     <TextBox x:Name="InstallPathBox" FlowDirection="LeftToRight" FontFamily="Consolas" FontSize="12"
-                                             Foreground="#F1F5F9" Background="Transparent" BorderThickness="0"
-                                             VerticalContentAlignment="Center" Padding="12,0"/>
+                                             Foreground="#F4F4F5" Background="Transparent" BorderThickness="0"
+                                             VerticalContentAlignment="Center" Padding="14,0"/>
                                 </Border>
-                                <Button Grid.Column="1" Height="40" Background="#212636" BorderBrush="#2E3449" BorderThickness="1"
-                                        Foreground="#F1F5F9" Cursor="Hand" Click="BrowseFolder_Click">
-                                    <Button.Template>
-                                        <ControlTemplate TargetType="Button">
-                                            <Border CornerRadius="10" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" Padding="14,0">
-                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <Path Data="M3,7V17A2,2 0 0,0 5,19H19A2,2 0 0,0 21,17V9A2,2 0 0,0 19,7H12L10,5H5A2,2 0 0,0 3,7Z"
-                                                          Stroke="#00D1FF" StrokeThickness="1.7" Width="15" Height="15" Stretch="Uniform" Margin="0,0,6,0"/>
-                                                    <TextBlock Text="تغيير المسار" FontSize="12" FontWeight="Medium"/>
-                                                </StackPanel>
-                                            </Border>
-                                        </ControlTemplate>
-                                    </Button.Template>
+                                <Button Grid.Column="1" Style="{StaticResource SecondaryBtn}" Height="40" Click="BrowseFolder_Click">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Path Data="M3,7V17A2,2 0 0,0 5,19H19A2,2 0 0,0 21,17V9A2,2 0 0,0 19,7H12L10,5H5A2,2 0 0,0 3,7Z"
+                                              Stroke="#F4F4F5" StrokeThickness="1.6" Width="14" Height="14" Stretch="Uniform" Margin="0,0,6,0"/>
+                                        <TextBlock Text="تغيير المسار" FontSize="12"/>
+                                    </StackPanel>
                                 </Button>
                             </Grid>
                         </StackPanel>
                     </Border>
 
                     <!-- Toggles Card -->
-                    <Border Background="#171A24" BorderBrush="#252A3A" BorderThickness="1" CornerRadius="14" Padding="16">
+                    <Border Background="#111114" BorderBrush="#14FFFFFF" BorderThickness="1" CornerRadius="16" Padding="16">
                         <StackPanel>
                             <Grid Margin="0,0,0,10">
-                                <TextBlock Text="إنشاء اختصار على سطح المكتب" FontSize="13" Foreground="#F1F5F9" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                                <TextBlock Text="إنشاء اختصار على سطح المكتب" FontSize="13" Foreground="#F4F4F5" VerticalAlignment="Center" HorizontalAlignment="Left"/>
                                 <ToggleButton x:Name="ToggleDesktop" Style="{StaticResource TogglePill}" IsChecked="True" HorizontalAlignment="Right"/>
                             </Grid>
-                            <Border Height="1" Background="#252A3A" Margin="0,0,0,10"/>
+                            <Border Height="1" Background="#14FFFFFF" Margin="0,0,0,10"/>
                             <Grid Margin="0,0,0,10">
-                                <TextBlock Text="إضافة إلى قائمة ابدأ" FontSize="13" Foreground="#F1F5F9" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                                <TextBlock Text="إضافة إلى قائمة ابدأ" FontSize="13" Foreground="#F4F4F5" VerticalAlignment="Center" HorizontalAlignment="Left"/>
                                 <ToggleButton x:Name="ToggleStartMenu" Style="{StaticResource TogglePill}" IsChecked="True" HorizontalAlignment="Right"/>
                             </Grid>
-                            <Border Height="1" Background="#252A3A" Margin="0,0,0,10"/>
+                            <Border Height="1" Background="#14FFFFFF" Margin="0,0,0,10"/>
                             <Grid>
-                                <TextBlock FontSize="13" Foreground="#F1F5F9" VerticalAlignment="Center" HorizontalAlignment="Left">
+                                <TextBlock FontSize="13" Foreground="#F4F4F5" VerticalAlignment="Center" HorizontalAlignment="Left">
                                     <Run Text="التشغيل مع بدء "/>
-                                    <Run Text="Windows" FontFamily="Consolas" Foreground="#94A3B8"/>
+                                    <Run Text="Windows" FontFamily="Consolas" Foreground="#A1A1AA"/>
                                 </TextBlock>
                                 <ToggleButton x:Name="ToggleStartup" Style="{StaticResource TogglePill}" IsChecked="False" HorizontalAlignment="Right"/>
                             </Grid>
@@ -203,17 +187,17 @@
 
                 <Grid Grid.Row="2">
                     <Button Style="{StaticResource SecondaryBtn}" Content="رجوع" HorizontalAlignment="Left" Click="BackWelcome_Click"/>
-                    <Button Style="{StaticResource PrimaryGradBtn}" Width="140" Height="44" HorizontalAlignment="Right" Click="StartInstall_Click">
+                    <Button Style="{StaticResource PrimaryGradBtn}" Width="148" Height="42" HorizontalAlignment="Right" Click="StartInstall_Click">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Path Data="M12,3V15M12,15L7,10M12,15L17,10M4,19H20" Stroke="#FFFFFF" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="16" Height="16" Stretch="Uniform" Margin="0,0,8,0"/>
-                            <TextBlock Text="تثبيت" FontSize="14" FontWeight="SemiBold"/>
+                            <Path Data="M12,3V15M12,15L7,10M12,15L17,10M4,19H20" Stroke="#09090B" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="15" Height="15" Stretch="Uniform" Margin="0,0,8,0"/>
+                            <TextBlock Text="تثبيت الآن" FontSize="13.5" FontWeight="SemiBold"/>
                         </StackPanel>
                     </Button>
                 </Grid>
             </Grid>
 
             <!-- SCREEN 3: TERMS & LICENSE -->
-            <Grid x:Name="ViewTerms" Margin="32" Visibility="Collapsed">
+            <Grid x:Name="ViewTerms" Margin="32,26,32,26" Visibility="Collapsed">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
@@ -223,35 +207,37 @@
 
                 <Grid Grid.Row="0" Margin="0,0,0,14">
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <Border Width="36" Height="36" CornerRadius="10" Background="{StaticResource BrandGradientDiag}" Margin="0,0,12,0">
-                            <Path Data="M6,2H14L20,8V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V4A2,2 0 0,1 6,2ZM14,2V8H20M8,13H16M8,17H13" Stroke="#FFFFFF" StrokeThickness="1.7" StrokeStartLineCap="Round" Width="18" Height="18" Stretch="Uniform"/>
+                        <Border Background="#3D908B7E" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="16" Padding="4" FlowDirection="LeftToRight" Margin="0,0,14,0">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource WinCtrlBtn}" Click="Minimize_Click" Margin="0,0,4,0">
+                                    <Path Data="M 3,8 L 11,8" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" Width="12" Height="12"/>
+                                </Button>
+                                <Button Style="{StaticResource WinCloseBtn}" Click="Close_Click">
+                                    <Path Data="M 3,3 L 11,11 M 11,3 L 3,11" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" Width="12" Height="12"/>
+                                </Button>
+                            </StackPanel>
                         </Border>
                         <StackPanel>
-                            <TextBlock Text="اتفاقية الترخيص وشروط الاستخدام" FontSize="18" FontWeight="Bold" Foreground="#F1F5F9"/>
-                            <TextBlock Text="يُرجى قراءة الشروط التالية قبل متابعة تثبيت BuildBox" FontSize="12" Foreground="#94A3B8"/>
+                            <TextBlock Text="اتفاقية الترخيص وشروط الاستخدام" FontSize="17" FontWeight="Bold" Foreground="#F4F4F5"/>
+                            <TextBlock Text="يُرجى قراءة الشروط التالية قبل متابعة تثبيت BuildBox" FontSize="12" Foreground="#A1A1AA"/>
                         </StackPanel>
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" FlowDirection="LeftToRight" VerticalAlignment="Top">
-                        <Button Style="{StaticResource WinCtrlBtn}" Click="Minimize_Click" Margin="0,0,6,0">
-                            <Path Data="M 3,8 L 11,8" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" Width="14" Height="14"/>
-                        </Button>
-                        <Button Style="{StaticResource WinCloseBtn}" Click="Close_Click">
-                            <Path Data="M 3,3 L 11,11 M 11,3 L 3,11" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" Width="14" Height="14"/>
-                        </Button>
-                    </StackPanel>
+                    <Border HorizontalAlignment="Right" VerticalAlignment="Center" Background="#111114" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="12" Padding="10,4" FlowDirection="LeftToRight">
+                        <TextBlock Text="LICENSE AGREEMENT" FontFamily="Consolas" FontSize="10" Foreground="#71717A"/>
+                    </Border>
                 </Grid>
 
-                <Border Grid.Row="1" Background="#171A24" BorderBrush="#252A3A" BorderThickness="1" CornerRadius="14" Padding="18">
+                <Border Grid.Row="1" Background="#111114" BorderBrush="#14FFFFFF" BorderThickness="1" CornerRadius="16" Padding="18">
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel>
-                            <TextBlock Text="1. منح الترخيص" FontSize="14" FontWeight="SemiBold" Foreground="#F1F5F9" Margin="0,0,0,6"/>
-                            <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="#94A3B8" LineHeight="21" Margin="0,0,0,12"
+                            <TextBlock Text="1. منح الترخيص" FontSize="14" FontWeight="SemiBold" Foreground="#F4F4F5" Margin="0,0,0,6"/>
+                            <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="#A1A1AA" LineHeight="21" Margin="0,0,0,12"
                                        Text="يمنحك هذا الترخيص حق استخدام تطبيق BuildBox Desktop على أنظمة Windows للأغراض الشخصية والتجارية لبناء تطبيقات Android و Windows ومواقع الويب الثابتة عبر حسابك في GitHub."/>
-                            <TextBlock Text="2. الخصوصية والبيانات" FontSize="14" FontWeight="SemiBold" Foreground="#F1F5F9" Margin="0,0,0,6"/>
-                            <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="#94A3B8" LineHeight="21" Margin="0,0,0,12"
+                            <TextBlock Text="2. الخصوصية والبيانات" FontSize="14" FontWeight="SemiBold" Foreground="#F4F4F5" Margin="0,0,0,6"/>
+                            <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="#A1A1AA" LineHeight="21" Margin="0,0,0,12"
                                        Text="يعمل التطبيق محلياً على جهازك، ولا يتم إرسال رموز الوصول (Tokens) أو ملفات المشاريع إلى أي خادم خارجي باستثناء مستودعات GitHub الخاصة بك التي تحددها بنفسك."/>
-                            <TextBlock Text="3. التحديثات التلقائية" FontSize="14" FontWeight="SemiBold" Foreground="#F1F5F9" Margin="0,0,0,6"/>
-                            <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="#94A3B8" LineHeight="21"
+                            <TextBlock Text="3. التحديثات التلقائية" FontSize="14" FontWeight="SemiBold" Foreground="#F4F4F5" Margin="0,0,0,6"/>
+                            <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="#A1A1AA" LineHeight="21"
                                        Text="قد يقوم التطبيق بالتحقق من وجود إصدارات جديدة وتنزيلها لتحسين الأداء وإصلاح الأخطاء. يمكنك التحكم في خيارات التحديث من داخل الإعدادات في أي وقت."/>
                         </StackPanel>
                     </ScrollViewer>
@@ -262,12 +248,12 @@
 
                 <Grid Grid.Row="3">
                     <Button Style="{StaticResource SecondaryBtn}" Content="إلغاء" HorizontalAlignment="Left" Click="BackWelcome_Click"/>
-                    <Button x:Name="TermsContinueBtn" Style="{StaticResource PrimaryGradBtn}" Width="160" Height="44" Content="موافق ومتابعة" HorizontalAlignment="Right" Click="BackWelcome_Click"/>
+                    <Button x:Name="TermsContinueBtn" Style="{StaticResource PrimaryGradBtn}" Width="160" Height="42" Content="موافق ومتابعة" HorizontalAlignment="Right" Click="BackWelcome_Click"/>
                 </Grid>
             </Grid>
 
             <!-- SCREEN 4: INSTALLING -->
-            <Grid x:Name="ViewInstalling" Margin="32" Visibility="Collapsed">
+            <Grid x:Name="ViewInstalling" Margin="32,26,32,26" Visibility="Collapsed">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
@@ -276,83 +262,71 @@
                 </Grid.RowDefinitions>
 
                 <Grid Grid.Row="0" Margin="0,0,0,16">
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <Border Width="32" Height="32" CornerRadius="9" Background="{StaticResource BrandGradientDiag}" Margin="0,0,10,0">
-                            <Path Data="M12,2.5C12,2.5 16.8,6.5 16.8,12.5C16.8,14.5 16.1,16.5 15.2,18L8.8,18C7.9,16.5 7.2,14.5 7.2,12.5C7.2,6.5 12,2.5 12,2.5ZM12,8.5A2,2 0 1,0 12,12.5A2,2 0 1,0 12,8.5Z"
-                                  Fill="#FFFFFF" Width="16" Height="16" Stretch="Uniform"/>
-                        </Border>
-                        <TextBlock Text="BuildBox" FontFamily="Consolas" FontSize="13.5" FontWeight="SemiBold" Foreground="#F1F5F9" VerticalAlignment="Center"/>
-                    </StackPanel>
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" FlowDirection="LeftToRight">
-                        <Button Style="{StaticResource WinCtrlBtn}" Click="Minimize_Click" Margin="0,0,6,0">
-                            <Path Data="M 3,8 L 11,8" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" Width="14" Height="14"/>
-                        </Button>
-                        <Button Style="{StaticResource WinCloseBtn}" Click="CancelInstall_Click">
-                            <Path Data="M 3,3 L 11,11 M 11,3 L 3,11" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" Width="14" Height="14"/>
-                        </Button>
-                    </StackPanel>
+                    <Border HorizontalAlignment="Left" Background="#3D908B7E" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="16" Padding="4" FlowDirection="LeftToRight">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Style="{StaticResource WinCtrlBtn}" Click="Minimize_Click" Margin="0,0,4,0">
+                                <Path Data="M 3,8 L 11,8" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" Width="12" Height="12"/>
+                            </Button>
+                            <Button Style="{StaticResource WinCloseBtn}" Click="CancelInstall_Click">
+                                <Path Data="M 3,3 L 11,11 M 11,3 L 3,11" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" Width="12" Height="12"/>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+                    <Border HorizontalAlignment="Right" Background="#111114" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="12" Padding="10,4" FlowDirection="LeftToRight">
+                        <TextBlock Text="INSTALLING BUILDBOX" FontFamily="Consolas" FontSize="10" Foreground="#71717A"/>
+                    </Border>
                 </Grid>
 
                 <!-- Progress Section -->
-                <StackPanel Grid.Row="1" Margin="0,6,0,22">
+                <StackPanel Grid.Row="1" Margin="0,4,0,22">
                     <Grid Margin="0,0,0,8">
-                        <TextBlock x:Name="InstallStatusText" Text="جارٍ نسخ الملفات والتسجيل في النظام..." FontSize="14" Foreground="#94A3B8" VerticalAlignment="Bottom" HorizontalAlignment="Left"/>
-                        <TextBlock x:Name="InstallPercentText" Text="0%" FontFamily="Consolas" FontSize="28" FontWeight="Bold" Foreground="#F1F5F9" HorizontalAlignment="Right"/>
+                        <TextBlock x:Name="InstallStatusText" Text="جارٍ نسخ الملفات والتسجيل في النظام..." FontSize="13.5" Foreground="#A1A1AA" VerticalAlignment="Bottom" HorizontalAlignment="Left"/>
+                        <TextBlock x:Name="InstallPercentText" Text="0%" FontFamily="Consolas" FontSize="26" FontWeight="Bold" Foreground="#F4F4F5" HorizontalAlignment="Right"/>
                     </Grid>
-                    <Border Height="9" CornerRadius="4.5" Background="#171A24" BorderBrush="#252A3A" BorderThickness="1" ClipToBounds="True">
-                        <Border x:Name="InstallProgressFill" Height="9" CornerRadius="4.5" Background="{StaticResource BrandGradient}" HorizontalAlignment="Left" Width="0">
-                            <Border.Effect>
-                                <DropShadowEffect Color="#00D1FF" BlurRadius="14" ShadowDepth="0" Opacity="0.6"/>
-                            </Border.Effect>
-                        </Border>
+                    <Border Height="8" CornerRadius="4" Background="#111114" BorderBrush="#1AFFFFFF" BorderThickness="1" ClipToBounds="True">
+                        <Border x:Name="InstallProgressFill" Height="8" CornerRadius="4" Background="#F4F4F5" HorizontalAlignment="Left" Width="0"/>
                     </Border>
                 </StackPanel>
 
                 <!-- Feature Carousel Card -->
-                <Border Grid.Row="2" Background="#171A24" BorderBrush="#252A3A" BorderThickness="1" CornerRadius="16" Padding="20" VerticalAlignment="Center">
+                <Border Grid.Row="2" Background="#111114" BorderBrush="#14FFFFFF" BorderThickness="1" CornerRadius="16" Padding="20" VerticalAlignment="Center">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
 
-                        <Border Grid.Column="0" Width="96" Height="96" CornerRadius="14" BorderBrush="#4C6C5CE7" BorderThickness="1" Margin="0,0,22,0">
-                            <Border.Background>
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                    <GradientStop Color="#336C5CE7" Offset="0"/>
-                                    <GradientStop Color="#3300D1FF" Offset="1"/>
-                                </LinearGradientBrush>
-                            </Border.Background>
+                        <Border Grid.Column="0" Width="88" Height="88" CornerRadius="14" Background="#09090B" BorderBrush="#1AFFFFFF" BorderThickness="1" Margin="0,0,20,0">
                             <Path x:Name="SlideIconPath" Data="M13,2L4,14H11L10,22L20,10H13L13,2Z"
-                                  Fill="#00D1FF" Width="42" Height="42" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                  Fill="#F4F4F5" Width="36" Height="36" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
 
                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                            <TextBlock x:Name="SlideTitleText" Text="ابنِ بسرعة فائقة" FontSize="18" FontWeight="Bold" Foreground="#F1F5F9" Margin="0,0,0,6"/>
-                            <TextBlock x:Name="SlideDescText" TextWrapping="Wrap" FontSize="13" Foreground="#94A3B8" LineHeight="21"
+                            <TextBlock x:Name="SlideTitleText" Text="ابنِ بسرعة فائقة" FontSize="17" FontWeight="Bold" Foreground="#F4F4F5" Margin="0,0,0,6"/>
+                            <TextBlock x:Name="SlideDescText" TextWrapping="Wrap" FontSize="13" Foreground="#A1A1AA" LineHeight="21"
                                        Text="ارفع مجلد مشروعك أو ملف ZIP ودع السحابة تتولى تجهيز تطبيقات Android و Windows دون إعدادات محلية معقدة."/>
                             <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                                 <Button x:Name="DotBtn0" Click="SlideDot_Click" Tag="0" Cursor="Hand" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,8,0">
-                                    <Border x:Name="Dot0" Width="24" Height="6" CornerRadius="3" Background="{StaticResource BrandGradient}"/>
+                                    <Border x:Name="Dot0" Width="24" Height="5" CornerRadius="2.5" Background="{StaticResource BrandGradient}"/>
                                 </Button>
                                 <Button x:Name="DotBtn1" Click="SlideDot_Click" Tag="1" Cursor="Hand" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,8,0">
-                                    <Border x:Name="Dot1" Width="8" Height="6" CornerRadius="3" Background="#323952"/>
+                                    <Border x:Name="Dot1" Width="8" Height="5" CornerRadius="2.5" Background="#27272A"/>
                                 </Button>
                                 <Button x:Name="DotBtn2" Click="SlideDot_Click" Tag="2" Cursor="Hand" Background="Transparent" BorderThickness="0" Padding="0">
-                                    <Border x:Name="Dot2" Width="8" Height="6" CornerRadius="3" Background="#323952"/>
+                                    <Border x:Name="Dot2" Width="8" Height="5" CornerRadius="2.5" Background="#27272A"/>
                                 </Button>
                             </StackPanel>
                         </StackPanel>
                     </Grid>
                 </Border>
 
-                <Button Grid.Row="3" HorizontalAlignment="Center" Background="Transparent" BorderThickness="0" Cursor="Hand" Click="CancelInstall_Click" Margin="0,12,0,0">
-                    <TextBlock Text="إلغاء" FontSize="13" Foreground="#94A3B8"/>
+                <Button Grid.Row="3" HorizontalAlignment="Center" Background="Transparent" BorderThickness="0" Cursor="Hand" Click="CancelInstall_Click" Margin="0,10,0,0">
+                    <TextBlock Text="إلغاء التثبيت" FontSize="12.5" Foreground="#71717A"/>
                 </Button>
             </Grid>
 
             <!-- SCREEN 5: FINISHED -->
-            <Grid x:Name="ViewFinished" Margin="32" Visibility="Collapsed">
+            <Grid x:Name="ViewFinished" Margin="32,26,32,26" Visibility="Collapsed">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
@@ -360,41 +334,37 @@
                 </Grid.RowDefinitions>
 
                 <Grid Grid.Row="0">
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" FlowDirection="LeftToRight">
-                        <Button Style="{StaticResource WinCtrlBtn}" Click="Minimize_Click" Margin="0,0,6,0">
-                            <Path Data="M 3,8 L 11,8" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" Width="14" Height="14"/>
-                        </Button>
-                        <Button Style="{StaticResource WinCloseBtn}" Click="Close_Click">
-                            <Path Data="M 3,3 L 11,11 M 11,3 L 3,11" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" Width="14" Height="14"/>
-                        </Button>
-                    </StackPanel>
-                    <Border HorizontalAlignment="Right" Background="#171A24" BorderBrush="#252A3A" BorderThickness="1" CornerRadius="12" Padding="10,4" FlowDirection="LeftToRight">
-                        <TextBlock x:Name="VersionBadgeFinished" Text="v2.0.0" FontFamily="Consolas" FontSize="11" Foreground="#00D1FF"/>
+                    <Border HorizontalAlignment="Left" Background="#3D908B7E" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="16" Padding="4" FlowDirection="LeftToRight">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Style="{StaticResource WinCtrlBtn}" Click="Minimize_Click" Margin="0,0,4,0">
+                                <Path Data="M 3,8 L 11,8" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" Width="12" Height="12"/>
+                            </Button>
+                            <Button Style="{StaticResource WinCloseBtn}" Click="Close_Click">
+                                <Path Data="M 3,3 L 11,11 M 11,3 L 3,11" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" Width="12" Height="12"/>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+                    <Border HorizontalAlignment="Right" Background="#111114" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="12" Padding="12,5" FlowDirection="LeftToRight">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="READY · " FontFamily="Consolas" FontSize="10" Foreground="#10B981" FontWeight="Bold"/>
+                            <TextBlock x:Name="VersionBadgeFinished" Text="v2.0.0" FontFamily="Consolas" FontSize="10" Foreground="#F4F4F5"/>
+                        </StackPanel>
                     </Border>
                 </Grid>
 
                 <StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center">
-                    <Border Width="64" Height="64" CornerRadius="32" BorderBrush="#8000D1FF" BorderThickness="1" Margin="0,0,0,12">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                <GradientStop Color="#3322C55E" Offset="0"/>
-                                <GradientStop Color="#3300D1FF" Offset="1"/>
-                            </LinearGradientBrush>
-                        </Border.Background>
-                        <Border.Effect>
-                            <DropShadowEffect Color="#00D1FF" BlurRadius="24" ShadowDepth="0" Opacity="0.3"/>
-                        </Border.Effect>
-                        <Path Data="M 6,12 L 10,16 L 18,8" Stroke="#00D1FF" StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="30" Height="30" Stretch="Uniform"/>
+                    <Border Width="60" Height="60" CornerRadius="30" Background="#111114" BorderBrush="#3310B981" BorderThickness="1" Margin="0,0,0,12">
+                        <Path Data="M 6,12 L 10,16 L 18,8" Stroke="#10B981" StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="28" Height="28" Stretch="Uniform"/>
                     </Border>
 
-                    <TextBlock Text="تم التثبيت بنجاح" FontSize="24" FontWeight="Bold" Foreground="#F1F5F9" HorizontalAlignment="Center" Margin="0,0,0,14"/>
+                    <TextBlock Text="تم التثبيت بنجاح" FontSize="23" FontWeight="Bold" Foreground="#F4F4F5" HorizontalAlignment="Center" Margin="0,0,0,14"/>
 
-                    <Border Width="520" Background="#171A24" BorderBrush="#252A3A" BorderThickness="1" CornerRadius="14" Padding="16" Margin="0,0,0,14">
+                    <Border Width="520" Background="#111114" BorderBrush="#14FFFFFF" BorderThickness="1" CornerRadius="16" Padding="16" Margin="0,0,0,12">
                         <StackPanel>
-                            <TextBlock Text="ما الجديد في هذا الإصدار:" FontSize="12" FontWeight="SemiBold" Foreground="#00D1FF" Margin="0,0,0,8"/>
-                            <TextBlock Text="• دعم البناء السحابي الفوري لتطبيقات Android APK و Windows EXE." FontSize="12.5" Foreground="#94A3B8" Margin="0,0,0,5"/>
-                            <TextBlock Text="• نشر المواقع الثابتة مباشرة على GitHub Pages بنقرة واحدة." FontSize="12.5" Foreground="#94A3B8" Margin="0,0,0,5"/>
-                            <TextBlock Text="• تحليل أخطاء البناء وتوليد برومبت إصلاح جاهز للذكاء الاصطناعي." FontSize="12.5" Foreground="#94A3B8"/>
+                            <TextBlock Text="ما الجديد في هذا الإصدار:" FontSize="12" FontWeight="SemiBold" Foreground="#F4F4F5" Margin="0,0,0,8"/>
+                            <TextBlock Text="• واجهة Obsidian Workbench الاحترافية مع لوحة الأوامر السريعة Ctrl+K." FontSize="12.5" Foreground="#A1A1AA" Margin="0,0,0,4"/>
+                            <TextBlock Text="• بناء Android APK و Windows EXE ونشر GitHub Pages بضغطة واحدة." FontSize="12.5" Foreground="#A1A1AA" Margin="0,0,0,4"/>
+                            <TextBlock Text="• تحليل أخطاء البناء بالعربية وتوليد برومبت إصلاح جاهز للذكاء الاصطناعي." FontSize="12.5" Foreground="#A1A1AA"/>
                         </StackPanel>
                     </Border>
 
@@ -403,20 +373,16 @@
                 </StackPanel>
 
                 <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center">
-                    <Button Style="{StaticResource PrimaryGradBtn}" Width="180" Height="44" Click="LaunchApp_Click" Margin="0,0,12,0">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Path Data="M12,2.5C12,2.5 16.8,6.5 16.8,12.5C16.8,14.5 16.1,16.5 15.2,18L8.8,18C7.9,16.5 7.2,14.5 7.2,12.5C7.2,6.5 12,2.5 12,2.5Z"
-                                  Fill="#FFFFFF" Width="16" Height="16" Stretch="Uniform" Margin="0,0,8,0"/>
-                            <TextBlock Text="تشغيل BuildBox" FontSize="14" FontWeight="SemiBold"/>
-                        </StackPanel>
+                    <Button Style="{StaticResource PrimaryGradBtn}" Width="180" Height="42" Click="LaunchApp_Click" Margin="0,0,10,0">
+                        <TextBlock Text="تشغيل BuildBox" FontSize="13.5" FontWeight="SemiBold"/>
                     </Button>
-                    <Button Style="{StaticResource SecondaryBtn}" Content="فتح مجلد التثبيت" Click="OpenInstallDir_Click" Margin="0,0,12,0"/>
+                    <Button Style="{StaticResource SecondaryBtn}" Content="فتح مجلد التثبيت" Click="OpenInstallDir_Click" Margin="0,0,10,0"/>
                     <Button Style="{StaticResource SecondaryBtn}" Content="إغلاق" Click="Close_Click"/>
                 </StackPanel>
             </Grid>
 
             <!-- SCREEN 6: ERROR / FAILED -->
-            <Grid x:Name="ViewError" Margin="32" Visibility="Collapsed">
+            <Grid x:Name="ViewError" Margin="32,26,32,26" Visibility="Collapsed">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
@@ -424,53 +390,51 @@
                 </Grid.RowDefinitions>
 
                 <Grid Grid.Row="0">
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" FlowDirection="LeftToRight">
-                        <Button Style="{StaticResource WinCtrlBtn}" Click="Minimize_Click" Margin="0,0,6,0">
-                            <Path Data="M 3,8 L 11,8" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" Width="14" Height="14"/>
-                        </Button>
-                        <Button Style="{StaticResource WinCloseBtn}" Click="Close_Click">
-                            <Path Data="M 3,3 L 11,11 M 11,3 L 3,11" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" Width="14" Height="14"/>
-                        </Button>
-                    </StackPanel>
-                    <TextBlock Text="BuildBox Setup" FontFamily="Consolas" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    <Border HorizontalAlignment="Left" Background="#3D908B7E" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="16" Padding="4" FlowDirection="LeftToRight">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Style="{StaticResource WinCtrlBtn}" Click="Minimize_Click" Margin="0,0,4,0">
+                                <Path Data="M 3,8 L 11,8" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" Width="12" Height="12"/>
+                            </Button>
+                            <Button Style="{StaticResource WinCloseBtn}" Click="Close_Click">
+                                <Path Data="M 3,3 L 11,11 M 11,3 L 3,11" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" Width="12" Height="12"/>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+                    <Border HorizontalAlignment="Right" Background="#111114" BorderBrush="#44EF4444" BorderThickness="1" CornerRadius="12" Padding="10,4" FlowDirection="LeftToRight">
+                        <TextBlock Text="INSTALL FAILED" FontFamily="Consolas" FontSize="10" Foreground="#EF4444"/>
+                    </Border>
                 </Grid>
 
                 <StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="480">
-                    <Border Width="64" Height="64" CornerRadius="32" BorderBrush="#80EF4444" BorderThickness="1" Margin="0,0,0,14">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                <GradientStop Color="#33EF4444" Offset="0"/>
-                                <GradientStop Color="#33F59E0B" Offset="1"/>
-                            </LinearGradientBrush>
-                        </Border.Background>
-                        <Path Data="M12,3L2,21H22L12,3ZM12,10V14M12,17V18" Stroke="#F59E0B" StrokeThickness="2.2" StrokeStartLineCap="Round" Width="30" Height="30" Stretch="Uniform"/>
+                    <Border Width="60" Height="60" CornerRadius="30" Background="#111114" BorderBrush="#44EF4444" BorderThickness="1" Margin="0,0,0,14">
+                        <Path Data="M12,3L2,21H22L12,3ZM12,10V14M12,17V18" Stroke="#EF4444" StrokeThickness="2" StrokeStartLineCap="Round" Width="28" Height="28" Stretch="Uniform"/>
                     </Border>
 
-                    <TextBlock Text="تعذّر إكمال التثبيت" FontSize="24" FontWeight="Bold" Foreground="#F1F5F9" HorizontalAlignment="Center" Margin="0,0,0,6"/>
-                    <TextBlock x:Name="ErrorMessageText" TextWrapping="Wrap" TextAlignment="Center" FontSize="13.5" Foreground="#94A3B8" Margin="0,0,0,14"
+                    <TextBlock Text="تعذّر إكمال التثبيت" FontSize="23" FontWeight="Bold" Foreground="#F4F4F5" HorizontalAlignment="Center" Margin="0,0,0,6"/>
+                    <TextBlock x:Name="ErrorMessageText" TextWrapping="Wrap" TextAlignment="Center" FontSize="13" Foreground="#A1A1AA" Margin="0,0,0,14"
                                Text="تعذّر الكتابة في مجلد التثبيت المحدد بسبب عدم توفر صلاحيات الوصول أو امتلاء القرص."/>
 
-                    <Border Background="#171A24" BorderBrush="#4DEF4444" BorderThickness="1" CornerRadius="10" Padding="14,8" HorizontalAlignment="Center" Margin="0,0,0,12">
+                    <Border Background="#111114" BorderBrush="#44EF4444" BorderThickness="1" CornerRadius="10" Padding="14,8" HorizontalAlignment="Center" Margin="0,0,0,12">
                         <TextBlock x:Name="ErrorCodeText" Text="Error Code: 0x80070005" FontFamily="Consolas" FontSize="12" Foreground="#EF4444" FlowDirection="LeftToRight"/>
                     </Border>
 
                     <Button Background="Transparent" BorderThickness="0" Cursor="Hand" HorizontalAlignment="Center" Click="CopyError_Click">
                         <StackPanel Orientation="Horizontal">
-                            <Path Data="M8,4H18V16H8V4ZM4,8V20H14" Stroke="#00D1FF" StrokeThickness="1.7" Width="15" Height="15" Stretch="Uniform" Margin="0,0,6,0"/>
-                            <TextBlock x:Name="CopyErrorLabel" Text="نسخ تفاصيل الخطأ" FontSize="12.5" Foreground="#00D1FF"/>
+                            <Path Data="M8,4H18V16H8V4ZM4,8V20H14" Stroke="#F4F4F5" StrokeThickness="1.6" Width="14" Height="14" Stretch="Uniform" Margin="0,0,6,0"/>
+                            <TextBlock x:Name="CopyErrorLabel" Text="نسخ تفاصيل الخطأ" FontSize="12.5" Foreground="#F4F4F5"/>
                         </StackPanel>
                     </Button>
                 </StackPanel>
 
                 <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center">
-                    <Button Style="{StaticResource PrimaryGradBtn}" Width="170" Height="44" Content="إعادة المحاولة" Click="StartInstall_Click" Margin="0,0,12,0"/>
-                    <Button Style="{StaticResource SecondaryBtn}" Content="فتح مجلد التثبيت" Click="OpenInstallDir_Click" Margin="0,0,12,0"/>
+                    <Button Style="{StaticResource PrimaryGradBtn}" Width="165" Height="42" Content="إعادة المحاولة" Click="StartInstall_Click" Margin="0,0,10,0"/>
+                    <Button Style="{StaticResource SecondaryBtn}" Content="فتح مجلد التثبيت" Click="OpenInstallDir_Click" Margin="0,0,10,0"/>
                     <Button Style="{StaticResource SecondaryBtn}" Content="إغلاق" Click="Close_Click"/>
                 </StackPanel>
             </Grid>
 
             <!-- SCREEN 7: UNINSTALLER -->
-            <Grid x:Name="ViewUninstall" Margin="32" Visibility="Collapsed">
+            <Grid x:Name="ViewUninstall" Margin="32,26,32,26" Visibility="Collapsed">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
@@ -478,26 +442,30 @@
                 </Grid.RowDefinitions>
 
                 <Grid Grid.Row="0">
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" FlowDirection="LeftToRight">
-                        <Button Style="{StaticResource WinCtrlBtn}" Click="Minimize_Click" Margin="0,0,6,0">
-                            <Path Data="M 3,8 L 11,8" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" Width="14" Height="14"/>
-                        </Button>
-                        <Button Style="{StaticResource WinCloseBtn}" Click="Close_Click">
-                            <Path Data="M 3,3 L 11,11 M 11,3 L 3,11" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" Width="14" Height="14"/>
-                        </Button>
-                    </StackPanel>
-                    <TextBlock Text="BuildBox Uninstaller" FontFamily="Consolas" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    <Border HorizontalAlignment="Left" Background="#3D908B7E" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="16" Padding="4" FlowDirection="LeftToRight">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Style="{StaticResource WinCtrlBtn}" Click="Minimize_Click" Margin="0,0,4,0">
+                                <Path Data="M 3,8 L 11,8" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" Width="12" Height="12"/>
+                            </Button>
+                            <Button Style="{StaticResource WinCloseBtn}" Click="Close_Click">
+                                <Path Data="M 3,3 L 11,11 M 11,3 L 3,11" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" Width="12" Height="12"/>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+                    <Border HorizontalAlignment="Right" Background="#111114" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="12" Padding="10,4" FlowDirection="LeftToRight">
+                        <TextBlock Text="BUILDBOX UNINSTALLER" FontFamily="Consolas" FontSize="10" Foreground="#71717A"/>
+                    </Border>
                 </Grid>
 
                 <!-- Confirm Uninstall -->
                 <StackPanel x:Name="UninstallConfirmPanel" Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="460">
-                    <Border Width="64" Height="64" CornerRadius="18" Background="#171A24" BorderBrush="#252A3A" BorderThickness="1" Margin="0,0,0,14">
-                        <Path Data="M4,7H20M9,7V4H15V7M6,7L7,20H17L18,7M10,11V17M14,11V17" Stroke="#EF4444" StrokeThickness="1.9" StrokeStartLineCap="Round" Width="30" Height="30" Stretch="Uniform"/>
+                    <Border Width="60" Height="60" CornerRadius="16" Background="#111114" BorderBrush="#33EF4444" BorderThickness="1" Margin="0,0,0,14">
+                        <Path Data="M4,7H20M9,7V4H15V7M6,7L7,20H17L18,7M10,11V17M14,11V17" Stroke="#EF4444" StrokeThickness="1.9" StrokeStartLineCap="Round" Width="28" Height="28" Stretch="Uniform"/>
                     </Border>
-                    <TextBlock Text="إلغاء تثبيت BuildBox" FontSize="24" FontWeight="Bold" Foreground="#F1F5F9" HorizontalAlignment="Center" Margin="0,0,0,6"/>
-                    <TextBlock Text="هل أنت متأكد من رغبتك في إزالة التطبيق وملفاته من جهازك؟" FontSize="13.5" Foreground="#94A3B8" HorizontalAlignment="Center" Margin="0,0,0,16"/>
+                    <TextBlock Text="إلغاء تثبيت BuildBox" FontSize="23" FontWeight="Bold" Foreground="#F4F4F5" HorizontalAlignment="Center" Margin="0,0,0,6"/>
+                    <TextBlock Text="هل أنت متأكد من رغبتك في إزالة التطبيق وملفاته من جهازك؟" FontSize="13.5" Foreground="#A1A1AA" HorizontalAlignment="Center" Margin="0,0,0,16"/>
 
-                    <Border Background="#171A24" BorderBrush="#252A3A" BorderThickness="1" CornerRadius="12" Padding="16,12" HorizontalAlignment="Center" Margin="0,0,0,18">
+                    <Border Background="#111114" BorderBrush="#14FFFFFF" BorderThickness="1" CornerRadius="16" Padding="16,12" HorizontalAlignment="Center" Margin="0,0,0,18">
                         <CheckBox x:Name="DeleteAppDataBox" Style="{StaticResource DarkCheckBox}" Content="حذف إعدادات وبيانات التطبيق أيضاً"/>
                     </Border>
 
@@ -509,11 +477,11 @@
 
                 <!-- Uninstalled Done -->
                 <StackPanel x:Name="UninstallDonePanel" Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="440" Visibility="Collapsed">
-                    <Border Width="64" Height="64" CornerRadius="32" Background="#171A24" BorderBrush="#252A3A" BorderThickness="1" Margin="0,0,0,14">
-                        <Path Data="M 6,12 L 10,16 L 18,8" Stroke="#94A3B8" StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="30" Height="30" Stretch="Uniform"/>
+                    <Border Width="60" Height="60" CornerRadius="30" Background="#111114" BorderBrush="#1AFFFFFF" BorderThickness="1" Margin="0,0,0,14">
+                        <Path Data="M 6,12 L 10,16 L 18,8" Stroke="#F4F4F5" StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="28" Height="28" Stretch="Uniform"/>
                     </Border>
-                    <TextBlock Text="تم إلغاء التثبيت" FontSize="24" FontWeight="Bold" Foreground="#F1F5F9" HorizontalAlignment="Center" Margin="0,0,0,6"/>
-                    <TextBlock Text="تمت إزالة BuildBox بنجاح من نظامك. نأمل أن نراك مجدداً قريباً." FontSize="13.5" Foreground="#94A3B8" HorizontalAlignment="Center" Margin="0,0,0,18"/>
+                    <TextBlock Text="تم إلغاء التثبيت" FontSize="23" FontWeight="Bold" Foreground="#F4F4F5" HorizontalAlignment="Center" Margin="0,0,0,6"/>
+                    <TextBlock Text="تمت إزالة BuildBox بنجاح من نظامك. نأمل أن نراك مجدداً قريباً." FontSize="13" Foreground="#A1A1AA" HorizontalAlignment="Center" Margin="0,0,0,18"/>
                     <Button Style="{StaticResource SecondaryBtn}" Content="إغلاق" Width="140" Click="Close_Click"/>
                 </StackPanel>
 

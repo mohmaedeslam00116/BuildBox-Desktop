@@ -2,34 +2,45 @@ package com.buildbox.desktop
 
 import androidx.compose.ui.graphics.Color
 
+/**
+ * Obsidian Developer Workbench Palette (BuildBox Desktop Design System)
+ */
 object DesktopColors {
-    val Background = Color(0xFF0A0E1A)
-    val Surface = Color(0xFF121829)
-    val SurfaceVariant = Color(0xFF1C243B)
-    val Border = Color(0xFF283352)
-    val BrandIndigo = Color(0xFF4F46E5)
-    val BrandIndigoLight = Color(0xFF818CF8)
-    val BrandTeal = Color(0xFF0D9488)
-    val BrandTealLight = Color(0xFF2DD4BF)
-    val TextPrimary = Color(0xFFF1F5F9)
-    val TextSecondary = Color(0xFF94A3B8)
-    val SuccessGreen = Color(0xFF22C55E)
+    val Background = Color(0xFF09090B)
+    val Surface = Color(0xFF111114)
+    val SurfaceVariant = Color(0xFF18181D)
+    val Border = Color(0xFF242429)
+
+    // Primary off-white CTA & technical ice-blue accents
+    val Primary = Color(0xFFF4F4F5)
+    val OnPrimary = Color(0xFF09090B)
+    val BrandIndigo = Color(0xFF3B82F6)
+    val BrandIndigoLight = Color(0xFF60A5FA)
+    val BrandTeal = Color(0xFF3B82F6)
+    val BrandTealLight = Color(0xFF93C5FD)
+
+    val TextPrimary = Color(0xFFF4F4F5)
+    val TextSecondary = Color(0xFFA1A1AA)
+    val TextMuted = Color(0xFF71717A)
+
+    val SuccessGreen = Color(0xFF10B981)
     val WarningAmber = Color(0xFFF59E0B)
     val ErrorRed = Color(0xFFEF4444)
 
-    val PrimaryContainer = Color(0xFF1E224A)
-    val TealContainer = Color(0xFF102C30)
-    val SuccessContainer = Color(0xFF132E24)
-    val WarningContainer = Color(0xFF2E2312)
-    val ErrorContainer = Color(0xFF2E151B)
+    val PrimaryContainer = Color(0xFF1E293B)
+    val TealContainer = Color(0xFF172554)
+    val SuccessContainer = Color(0xFF064E3B)
+    val WarningContainer = Color(0xFF451A03)
+    val ErrorContainer = Color(0xFF450A0A)
 }
 
-enum class DesktopTab(val title: String) {
-    HOME("الرئيسية"),
-    REPOS("المشاريع"),
-    RUNS("السجلات والبناء"),
-    PAGES("المواقع"),
-    SETTINGS("الإعدادات")
+enum class DesktopTab(val title: String, val shortcut: String) {
+    HOME("استوديو البناء", "1"),
+    UPDATE_PROJECT("تحديث مشروع", "2"),
+    REPOS("المشاريع", "3"),
+    RUNS("السجلات والبناء", "4"),
+    PAGES("المواقع (Pages)", "5"),
+    SETTINGS("الإعدادات", "6")
 }
 
 enum class BuildOutputType(
@@ -39,17 +50,17 @@ enum class BuildOutputType(
 ) {
     APK_DEBUG(
         label = "Debug APK",
-        subtitle = "تطبيق أندرويد للتجربة السريعة",
+        subtitle = "للاختبار السريع",
         workflowFileName = "build-android-debug.yml"
     ),
     APK_RELEASE(
         label = "Release APK",
-        subtitle = "تطبيق أندرويد نهائي موقّع",
+        subtitle = "موقّع للنشر",
         workflowFileName = "build-android-release.yml"
     ),
     WINDOWS_APP(
         label = "Windows EXE",
-        subtitle = "برنامج ويندوز محمول / مثبت",
+        subtitle = "تطبيق سطح مكتب",
         workflowFileName = "build-windows.yml"
     )
 }
@@ -134,20 +145,20 @@ data class WhatsNewHighlight(
 object WhatsNewCatalog {
     val highlights = listOf(
         WhatsNewHighlight(
+            title = "تصميم Obsidian Workbench الاحترافي",
+            description = "واجهة سطح مكتب عالية الكثافة بأسلوب بيئات التطوير الحديثة: شريط علوي مع لوحة أوامر Ctrl+K، شريط جانبي مدمج، وشريط حالة سفلي."
+        ),
+        WhatsNewHighlight(
+            title = "عروض منقسمة (Split-Pane) في كل الشاشات",
+            description = "استوديو بناء منقسم، مستكشف مشاريع Master-Detail، عارض سجلات طرفي مع محلل أخطاء عربي مدمج، ومفتش نشر GitHub Pages."
+        ),
+        WhatsNewHighlight(
             title = "نافذة ما الجديد بعد التحديث",
             description = "عرض تلقائي لأهم المزايا وملاحظات الإصدار فور تشغيل التطبيق بعد كل تحديث، مع إمكانية مراجعتها لاحقاً من الإعدادات."
         ),
         WhatsNewHighlight(
             title = "السحب والإفلات والفحص التلقائي للمشاريع",
             description = "اسحب مجلد المشروع أو ملف ZIP وأفلته داخل النافذة لاكتشاف نوع المشروع (Android / Flutter / Compose / Web) وتوليد سير العمل تلقائياً."
-        ),
-        WhatsNewHighlight(
-            title = "تحديث صامت تلقائي ومثبّت مخصص",
-            description = "تحميل التحديثات وتثبيتها بصمت دون إزعاج، مع مثبّت ومزيل تثبيت عربي داكن بالكامل يدعم اختصارات سطح المكتب وقائمة ابدأ."
-        ),
-        WhatsNewHighlight(
-            title = "تحسينات واجهة سطح المكتب",
-            description = "شريط عنوان مخصص مع تكبير يحترم شريط المهام، وأشرطة تمرير رأسية في جميع الشاشات، وبحث وفلاتر سريعة للمستودعات."
         )
     )
 }
@@ -270,7 +281,6 @@ object DesktopLogAnalyzer {
         )
     }
 }
-
 
 data class ProjectInspection(
     val detectedFramework: String,

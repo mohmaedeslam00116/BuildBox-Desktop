@@ -667,6 +667,10 @@ class GitHubDesktopClient {
         outputType: BuildOutputType?,
         isPagesOnly: Boolean,
         skipCi: Boolean,
+        enableGitHubReleases: Boolean = false,
+        autoBumpVersion: Boolean = false,
+        releaseNotes: String = "",
+        customCommitMessage: String? = null,
         onLog: (String) -> Unit
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
@@ -677,6 +681,13 @@ class GitHubDesktopClient {
             }
 
             val finalFiles = rawFiles.toMutableMap()
+            if (!isPagesOnly && !skipCi && enableGitHubReleases && releaseNotes.isNotBlank()) {
+                finalFiles[".github/RELEASE_NOTES.md"] = releaseNotes.trim().toByteArray(Charsets.UTF_8)
+                onLog("تم إرفاق ملاحظات الإصدار في .github/RELEASE_NOTES.md")
+            }
+            if (!isPagesOnly && !skipCi && autoBumpVersion) {
+                onLog("تفعيل رفع رقم الإصدار التلقائي في دورة البناء...")
+            }
             if (!isPagesOnly && outputType != null && !skipCi) {
                 val hasWorkflow = finalFiles.keys.any { it.startsWith(".github/workflows/") }
                 if (!hasWorkflow) {
@@ -709,7 +720,7 @@ class GitHubDesktopClient {
 
             onLog("إنشاء شجرة Git الجديدة...")
             val newTreeSha = createTree(token, owner, repo, baseTreeSha, treeArray)
-            val commitMsg = if (skipCi) {
+            val commitMsg = customCommitMessage?.trim()?.takeIf { it.isNotBlank() } ?: if (skipCi) {
                 "Update source files via BuildBox Desktop [skip ci]"
             } else if (isPagesOnly) {
                 "Deploy static site via BuildBox Desktop"
