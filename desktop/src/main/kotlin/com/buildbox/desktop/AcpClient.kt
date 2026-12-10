@@ -463,7 +463,7 @@ class AcpClient(
                 sendPermissionOutcome(reqIdAny, rejectOpt?.optionId)
                 onStreamEvent?.invoke(
                     HarnessStreamEvent.ErrorNotice(
-                        HarnessSecretRedactor.redact("تم رفض العملية بواسطة سياسة الأمان (${permissionMode.label}): $toolTitle")
+                        HarnessSecretRedactor.redact("تم رفض العملية بواسطة سياسة الأمان (${permissionMode.shortTitle}): $toolTitle")
                     )
                 )
                 return

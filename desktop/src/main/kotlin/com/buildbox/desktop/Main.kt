@@ -360,29 +360,6 @@ fun BuildBoxDesktopApp(
         }
     }
 
-    LaunchedEffect(Unit) {
-        val interrupted = withContext(Dispatchers.IO) { FileDurableRunStore().reconcileInterruptedRuns() }
-        if (interrupted.isNotEmpty()) {
-            val bySession = interrupted.groupBy { it.sessionId }
-            agentSessions = agentSessions.map { s ->
-                val hits = bySession[s.id].orEmpty()
-                if (hits.isEmpty()) s else s.copy(
-                    items = s.items + hits.map { cp ->
-                        AgentTimelineItem.SystemNoticeItem(
-                            id = "reconcile-${cp.runId}",
-                            title = "تمت استعادة جولة غير مكتملة (${cp.status.name})",
-                            detail = cp.stopReason.ifBlank { "أُغلق التطبيق أثناء تنفيذ الجولة. تحقق من حالة الملفات قبل إعادة الإرسال." },
-                            isError = true,
-                            nextStepHint = "افحص التعديلات في لوحة Git Diff ثم أعد المحاولة إذا لزم.",
-                            recoveryAction = FailureRecoveryAction.RETRY_LAST
-                        )
-                    }
-                )
-            }
-            pushToast("تم رصد ${interrupted.size} جولة متقطعة من الجلسة السابقة — تحقق من حالة مساحة العمل.", ToastType.INFO)
-        }
-    }
-
     LaunchedEffect(activeAgentSession.id, activeAgentSession.workspacePath) {
         refreshGitChanges(activeAgentSession.workspacePath)
         workspaceMemories = HarnessMemoryStore.loadMemories(activeAgentSession.workspacePath)
@@ -428,6 +405,30 @@ fun BuildBoxDesktopApp(
             toasts = toasts.filterNot { it.id == toast.id }
         }
     }
+
+    LaunchedEffect(Unit) {
+        val interrupted = withContext(Dispatchers.IO) { FileDurableRunStore().reconcileInterruptedRuns() }
+        if (interrupted.isNotEmpty()) {
+            val bySession = interrupted.groupBy { it.sessionId }
+            agentSessions = agentSessions.map { s ->
+                val hits = bySession[s.id].orEmpty()
+                if (hits.isEmpty()) s else s.copy(
+                    items = s.items + hits.map { cp ->
+                        AgentTimelineItem.SystemNoticeItem(
+                            id = "reconcile-${cp.runId}",
+                            title = "تمت استعادة جولة غير مكتملة (${cp.status.name})",
+                            detail = cp.stopReason.ifBlank { "أُغلق التطبيق أثناء تنفيذ الجولة. تحقق من حالة الملفات قبل إعادة الإرسال." },
+                            isError = true,
+                            nextStepHint = "افحص التعديلات في لوحة Git Diff ثم أعد المحاولة إذا لزم.",
+                            recoveryAction = FailureRecoveryAction.RETRY_LAST
+                        )
+                    }
+                )
+            }
+            pushToast("تم رصد ${interrupted.size} جولة متقطعة من الجلسة السابقة — تحقق من حالة مساحة العمل.", ToastType.INFO)
+        }
+    }
+
 
     fun acpKeyFor(sess: AgentSession): String = "${sess.id}:${sess.provider.name}:${sess.workspacePath}"
 

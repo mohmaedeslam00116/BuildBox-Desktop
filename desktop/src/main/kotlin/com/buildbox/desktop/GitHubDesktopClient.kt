@@ -174,7 +174,7 @@ class GitHubDesktopClient(
         val parts = linkHeader.split(",")
         for (part in parts) {
             val segs = part.split(";")
-            if (segs.size >= 2 && segs.any { it.trim().equals("rel="next"", ignoreCase = true) }) {
+            if (segs.size >= 2 && segs.any { it.trim().equals("rel=\"next\"", ignoreCase = true) }) {
                 val urlPart = segs[0].trim()
                 if (urlPart.startsWith("<") && urlPart.endsWith(">")) {
                     return urlPart.substring(1, urlPart.length - 1)
