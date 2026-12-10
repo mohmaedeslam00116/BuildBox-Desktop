@@ -8,8 +8,8 @@
         Background="Transparent"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterScreen"
-        FlowDirection="RightToLeft"
-        FontFamily="Segoe UI, Tahoma, Arial"
+        FlowDirection="LeftToRight"
+        FontFamily="Segoe UI, Arial"
         KeyDown="Window_KeyDown">
 
     <Border x:Name="RootBorder" CornerRadius="16" Background="#09090B" BorderBrush="#1AFFFFFF" BorderThickness="1"
@@ -42,10 +42,10 @@
                 <Grid Grid.Row="0">
                     <Border HorizontalAlignment="Left" Background="#3D908B7E" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="16" Padding="4" FlowDirection="LeftToRight">
                         <StackPanel Orientation="Horizontal">
-                            <Button Style="{StaticResource WinCtrlBtn}" Click="Minimize_Click" ToolTip="تصغير" Margin="0,0,4,0">
+                            <Button Style="{StaticResource WinCtrlBtn}" Click="Minimize_Click" ToolTip="Minimize" Margin="0,0,4,0">
                                 <Path Data="M 3,8 L 11,8" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="12" Height="12"/>
                             </Button>
-                            <Button Style="{StaticResource WinCloseBtn}" Click="Close_Click" ToolTip="إغلاق">
+                            <Button Style="{StaticResource WinCloseBtn}" Click="Close_Click" ToolTip="Close">
                                 <Path Data="M 3,3 L 11,11 M 11,3 L 3,11" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="12" Height="12"/>
                             </Button>
                         </StackPanel>
@@ -53,7 +53,7 @@
                     <Border HorizontalAlignment="Right" Background="#111114" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="12" Padding="12,5" FlowDirection="LeftToRight">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock Text="BUILDBOX · " FontFamily="Consolas" FontSize="10.5" FontWeight="SemiBold" Foreground="#71717A"/>
-                            <TextBlock x:Name="VersionBadgeWelcome" Text="v2.0.0" FontFamily="Consolas" FontSize="10.5" Foreground="#F4F4F5"/>
+                            <TextBlock x:Name="VersionBadgeWelcome" Text="v2.2.0" FontFamily="Consolas" FontSize="10.5" Foreground="#F4F4F5"/>
                         </StackPanel>
                     </Border>
                 </Grid>
@@ -70,34 +70,31 @@
                         <TextBlock Text="B" FontFamily="Consolas" FontSize="34" FontWeight="Bold" Foreground="#09090B" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
 
-                    <TextBlock HorizontalAlignment="Center" FontSize="28" FontWeight="Bold" Foreground="#F4F4F5" Margin="0,0,0,8">
-                        <Run Text="مرحباً بك في "/>
-                        <Run Text="BuildBox" FlowDirection="LeftToRight"/>
-                    </TextBlock>
-                    <TextBlock Text="مصنع التطبيقات والمواقع — حوّل مشاريعك إلى تطبيقات APK و EXE بضغطة واحدة"
+                    <TextBlock HorizontalAlignment="Center" FontSize="28" FontWeight="Bold" Foreground="#F4F4F5" Margin="0,0,0,8" Text="Welcome to BuildBox"/>
+                    <TextBlock Text="Native AI Agent Harness &amp; Cloud Build Studio for Windows"
                                HorizontalAlignment="Center" FontSize="13.5" Foreground="#A1A1AA" Margin="0,0,0,20"/>
 
                     <Border x:Name="UpgradeBadge" Visibility="Collapsed" Background="#111114" BorderBrush="#3360A5FA" BorderThickness="1" CornerRadius="14" Padding="14,5" Margin="0,0,0,14" HorizontalAlignment="Center">
-                        <TextBlock x:Name="UpgradeBadgeText" Text="تحديث من v2.0.0" FontSize="12" Foreground="#60A5FA"/>
+                        <TextBlock x:Name="UpgradeBadgeText" Text="Updating from v2.2.0" FontSize="12" Foreground="#60A5FA"/>
                     </Border>
 
                     <Button Style="{StaticResource PrimaryGradBtn}" Width="260" Height="44" Click="StartInstall_Click">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Path Data="M12,3V15M12,15L7,10M12,15L17,10M4,19H20" Stroke="#09090B" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="16" Height="16" Stretch="Uniform" Margin="0,0,8,0"/>
-                            <TextBlock x:Name="WelcomeInstallBtnText" Text="تثبيت BuildBox" FontSize="14" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="WelcomeInstallBtnText" Text="Install BuildBox" FontSize="14" FontWeight="SemiBold"/>
                         </StackPanel>
                     </Button>
 
                     <Button Background="Transparent" BorderThickness="0" Cursor="Hand" HorizontalAlignment="Center" Margin="0,12,0,0" Click="GoAdvanced_Click">
-                        <TextBlock Text="خيارات التثبيت المتقدمة" FontSize="12.5" FontWeight="Medium" Foreground="#A1A1AA"/>
+                        <TextBlock Text="Customize Installation" FontSize="12.5" FontWeight="Medium" Foreground="#A1A1AA"/>
                     </Button>
                 </StackPanel>
 
                 <!-- Footer -->
                 <TextBlock Grid.Row="2" HorizontalAlignment="Center" FontSize="11.5" Foreground="#71717A">
-                    <Run Text="بالضغط على تثبيت فأنت توافق على "/>
+                    <Run Text="By installing, you agree to the "/>
                     <Hyperlink Click="GoTerms_Click" Foreground="#F4F4F5" TextDecorations="Underline">
-                        <Run Text="شروط الاستخدام والترخيص"/>
+                        <Run Text="License &amp; Terms"/>
                     </Hyperlink>
                 </TextBlock>
             </Grid>
@@ -123,8 +120,8 @@
                             </StackPanel>
                         </Border>
                         <StackPanel>
-                            <TextBlock Text="خيارات التثبيت المتقدمة" FontSize="17" FontWeight="Bold" Foreground="#F4F4F5"/>
-                            <TextBlock Text="تخصيص مسار التثبيت والاختصارات" FontSize="12" Foreground="#A1A1AA"/>
+                            <TextBlock Text="Customize Installation" FontSize="17" FontWeight="Bold" Foreground="#F4F4F5"/>
+                            <TextBlock Text="Choose install location and system shortcuts" FontSize="12" Foreground="#A1A1AA"/>
                         </StackPanel>
                     </StackPanel>
                     <Border HorizontalAlignment="Right" VerticalAlignment="Center" Background="#111114" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="12" Padding="10,4" FlowDirection="LeftToRight">
@@ -137,8 +134,8 @@
                     <Border Background="#111114" BorderBrush="#14FFFFFF" BorderThickness="1" CornerRadius="16" Padding="16" Margin="0,0,0,12">
                         <StackPanel>
                             <Grid Margin="0,0,0,8">
-                                <TextBlock Text="مجلد التثبيت" FontSize="13" FontWeight="SemiBold" Foreground="#F4F4F5" HorizontalAlignment="Left"/>
-                                <TextBlock x:Name="RequiredSpaceText" Text="المساحة المطلوبة: 142 MB" FontSize="11" FontFamily="Consolas" Foreground="#60A5FA" HorizontalAlignment="Right"/>
+                                <TextBlock Text="Install Location" FontSize="13" FontWeight="SemiBold" Foreground="#F4F4F5" HorizontalAlignment="Left"/>
+                                <TextBlock x:Name="RequiredSpaceText" Text="Required space: 142 MB" FontSize="11" FontFamily="Consolas" Foreground="#60A5FA" HorizontalAlignment="Right"/>
                             </Grid>
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -154,7 +151,7 @@
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <Path Data="M3,7V17A2,2 0 0,0 5,19H19A2,2 0 0,0 21,17V9A2,2 0 0,0 19,7H12L10,5H5A2,2 0 0,0 3,7Z"
                                               Stroke="#F4F4F5" StrokeThickness="1.6" Width="14" Height="14" Stretch="Uniform" Margin="0,0,6,0"/>
-                                        <TextBlock Text="تغيير المسار" FontSize="12"/>
+                                        <TextBlock Text="Browse" FontSize="12"/>
                                     </StackPanel>
                                 </Button>
                             </Grid>
@@ -165,20 +162,17 @@
                     <Border Background="#111114" BorderBrush="#14FFFFFF" BorderThickness="1" CornerRadius="16" Padding="16">
                         <StackPanel>
                             <Grid Margin="0,0,0,10">
-                                <TextBlock Text="إنشاء اختصار على سطح المكتب" FontSize="13" Foreground="#F4F4F5" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                                <TextBlock Text="Create Desktop shortcut" FontSize="13" Foreground="#F4F4F5" VerticalAlignment="Center" HorizontalAlignment="Left"/>
                                 <ToggleButton x:Name="ToggleDesktop" Style="{StaticResource TogglePill}" IsChecked="True" HorizontalAlignment="Right"/>
                             </Grid>
                             <Border Height="1" Background="#14FFFFFF" Margin="0,0,0,10"/>
                             <Grid Margin="0,0,0,10">
-                                <TextBlock Text="إضافة إلى قائمة ابدأ" FontSize="13" Foreground="#F4F4F5" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                                <TextBlock Text="Add to Start Menu" FontSize="13" Foreground="#F4F4F5" VerticalAlignment="Center" HorizontalAlignment="Left"/>
                                 <ToggleButton x:Name="ToggleStartMenu" Style="{StaticResource TogglePill}" IsChecked="True" HorizontalAlignment="Right"/>
                             </Grid>
                             <Border Height="1" Background="#14FFFFFF" Margin="0,0,0,10"/>
                             <Grid>
-                                <TextBlock FontSize="13" Foreground="#F4F4F5" VerticalAlignment="Center" HorizontalAlignment="Left">
-                                    <Run Text="التشغيل مع بدء "/>
-                                    <Run Text="Windows" FontFamily="Consolas" Foreground="#A1A1AA"/>
-                                </TextBlock>
+                                <TextBlock Text="Launch at Windows startup" FontSize="13" Foreground="#F4F4F5" VerticalAlignment="Center" HorizontalAlignment="Left"/>
                                 <ToggleButton x:Name="ToggleStartup" Style="{StaticResource TogglePill}" IsChecked="False" HorizontalAlignment="Right"/>
                             </Grid>
                         </StackPanel>
@@ -186,11 +180,11 @@
                 </StackPanel>
 
                 <Grid Grid.Row="2">
-                    <Button Style="{StaticResource SecondaryBtn}" Content="رجوع" HorizontalAlignment="Left" Click="BackWelcome_Click"/>
+                    <Button Style="{StaticResource SecondaryBtn}" Content="Back" HorizontalAlignment="Left" Click="BackWelcome_Click"/>
                     <Button Style="{StaticResource PrimaryGradBtn}" Width="148" Height="42" HorizontalAlignment="Right" Click="StartInstall_Click">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Path Data="M12,3V15M12,15L7,10M12,15L17,10M4,19H20" Stroke="#09090B" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="15" Height="15" Stretch="Uniform" Margin="0,0,8,0"/>
-                            <TextBlock Text="تثبيت الآن" FontSize="13.5" FontWeight="SemiBold"/>
+                            <TextBlock Text="Install Now" FontSize="13.5" FontWeight="SemiBold"/>
                         </StackPanel>
                     </Button>
                 </Grid>
@@ -218,8 +212,8 @@
                             </StackPanel>
                         </Border>
                         <StackPanel>
-                            <TextBlock Text="اتفاقية الترخيص وشروط الاستخدام" FontSize="17" FontWeight="Bold" Foreground="#F4F4F5"/>
-                            <TextBlock Text="يُرجى قراءة الشروط التالية قبل متابعة تثبيت BuildBox" FontSize="12" Foreground="#A1A1AA"/>
+                            <TextBlock Text="License &amp; Terms" FontSize="17" FontWeight="Bold" Foreground="#F4F4F5"/>
+                            <TextBlock Text="Please review the terms below before installing BuildBox" FontSize="12" Foreground="#A1A1AA"/>
                         </StackPanel>
                     </StackPanel>
                     <Border HorizontalAlignment="Right" VerticalAlignment="Center" Background="#111114" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="12" Padding="10,4" FlowDirection="LeftToRight">
@@ -230,25 +224,25 @@
                 <Border Grid.Row="1" Background="#111114" BorderBrush="#14FFFFFF" BorderThickness="1" CornerRadius="16" Padding="18">
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel>
-                            <TextBlock Text="1. منح الترخيص" FontSize="14" FontWeight="SemiBold" Foreground="#F4F4F5" Margin="0,0,0,6"/>
+                            <TextBlock Text="1. License Grant" FontSize="14" FontWeight="SemiBold" Foreground="#F4F4F5" Margin="0,0,0,6"/>
                             <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="#A1A1AA" LineHeight="21" Margin="0,0,0,12"
-                                       Text="يمنحك هذا الترخيص حق استخدام تطبيق BuildBox Desktop على أنظمة Windows للأغراض الشخصية والتجارية لبناء تطبيقات Android و Windows ومواقع الويب الثابتة عبر حسابك في GitHub."/>
-                            <TextBlock Text="2. الخصوصية والبيانات" FontSize="14" FontWeight="SemiBold" Foreground="#F4F4F5" Margin="0,0,0,6"/>
+                                       Text="This license grants you the right to use BuildBox Desktop on Windows for personal and commercial development, AI agent orchestration, and GitHub Actions cloud builds."/>
+                            <TextBlock Text="2. Privacy &amp; Local Execution" FontSize="14" FontWeight="SemiBold" Foreground="#F4F4F5" Margin="0,0,0,6"/>
                             <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="#A1A1AA" LineHeight="21" Margin="0,0,0,12"
-                                       Text="يعمل التطبيق محلياً على جهازك، ولا يتم إرسال رموز الوصول (Tokens) أو ملفات المشاريع إلى أي خادم خارجي باستثناء مستودعات GitHub الخاصة بك التي تحددها بنفسك."/>
-                            <TextBlock Text="3. التحديثات التلقائية" FontSize="14" FontWeight="SemiBold" Foreground="#F4F4F5" Margin="0,0,0,6"/>
+                                       Text="BuildBox runs locally on your machine. Access tokens, session histories, and project files are never sent to external servers other than the GitHub repositories and CLI providers you explicitly configure."/>
+                            <TextBlock Text="3. Automatic Updates" FontSize="14" FontWeight="SemiBold" Foreground="#F4F4F5" Margin="0,0,0,6"/>
                             <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="#A1A1AA" LineHeight="21"
-                                       Text="قد يقوم التطبيق بالتحقق من وجود إصدارات جديدة وتنزيلها لتحسين الأداء وإصلاح الأخطاء. يمكنك التحكم في خيارات التحديث من داخل الإعدادات في أي وقت."/>
+                                       Text="BuildBox may check for and download newer releases to deliver improvements and fixes. You can manage update preferences in Settings at any time."/>
                         </StackPanel>
                     </ScrollViewer>
                 </Border>
 
                 <CheckBox x:Name="TermsAgreeBox" Grid.Row="2" Style="{StaticResource DarkCheckBox}" IsChecked="True"
-                          Content="أوافق على الشروط والأحكام" Margin="0,12,0,14" Checked="TermsCheck_Changed" Unchecked="TermsCheck_Changed"/>
+                          Content="I agree to the License &amp; Terms" Margin="0,12,0,14" Checked="TermsCheck_Changed" Unchecked="TermsCheck_Changed"/>
 
                 <Grid Grid.Row="3">
-                    <Button Style="{StaticResource SecondaryBtn}" Content="إلغاء" HorizontalAlignment="Left" Click="BackWelcome_Click"/>
-                    <Button x:Name="TermsContinueBtn" Style="{StaticResource PrimaryGradBtn}" Width="160" Height="42" Content="موافق ومتابعة" HorizontalAlignment="Right" Click="BackWelcome_Click"/>
+                    <Button Style="{StaticResource SecondaryBtn}" Content="Cancel" HorizontalAlignment="Left" Click="BackWelcome_Click"/>
+                    <Button x:Name="TermsContinueBtn" Style="{StaticResource PrimaryGradBtn}" Width="160" Height="42" Content="Accept &amp; Continue" HorizontalAlignment="Right" Click="BackWelcome_Click"/>
                 </Grid>
             </Grid>
 
@@ -280,7 +274,7 @@
                 <!-- Progress Section -->
                 <StackPanel Grid.Row="1" Margin="0,4,0,22">
                     <Grid Margin="0,0,0,8">
-                        <TextBlock x:Name="InstallStatusText" Text="جارٍ نسخ الملفات والتسجيل في النظام..." FontSize="13.5" Foreground="#A1A1AA" VerticalAlignment="Bottom" HorizontalAlignment="Left"/>
+                        <TextBlock x:Name="InstallStatusText" Text="Preparing installation..." FontSize="13.5" Foreground="#A1A1AA" VerticalAlignment="Bottom" HorizontalAlignment="Left"/>
                         <TextBlock x:Name="InstallPercentText" Text="0%" FontFamily="Consolas" FontSize="26" FontWeight="Bold" Foreground="#F4F4F5" HorizontalAlignment="Right"/>
                     </Grid>
                     <Border Height="8" CornerRadius="4" Background="#111114" BorderBrush="#1AFFFFFF" BorderThickness="1" ClipToBounds="True">
@@ -302,9 +296,9 @@
                         </Border>
 
                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                            <TextBlock x:Name="SlideTitleText" Text="ابنِ بسرعة فائقة" FontSize="17" FontWeight="Bold" Foreground="#F4F4F5" Margin="0,0,0,6"/>
+                            <TextBlock x:Name="SlideTitleText" Text="Native Multi-Agent Harness" FontSize="17" FontWeight="Bold" Foreground="#F4F4F5" Margin="0,0,0,6"/>
                             <TextBlock x:Name="SlideDescText" TextWrapping="Wrap" FontSize="13" Foreground="#A1A1AA" LineHeight="21"
-                                       Text="ارفع مجلد مشروعك أو ملف ZIP ودع السحابة تتولى تجهيز تطبيقات Android و Windows دون إعدادات محلية معقدة."/>
+                                       Text="Drive Antigravity CLI, Codex CLI, and OpenCode CLI over bidirectional ACP with live tool streaming."/>
                             <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                                 <Button x:Name="DotBtn0" Click="SlideDot_Click" Tag="0" Cursor="Hand" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,8,0">
                                     <Border x:Name="Dot0" Width="24" Height="5" CornerRadius="2.5" Background="{StaticResource BrandGradient}"/>
@@ -321,7 +315,7 @@
                 </Border>
 
                 <Button Grid.Row="3" HorizontalAlignment="Center" Background="Transparent" BorderThickness="0" Cursor="Hand" Click="CancelInstall_Click" Margin="0,10,0,0">
-                    <TextBlock Text="إلغاء التثبيت" FontSize="12.5" Foreground="#71717A"/>
+                    <TextBlock Text="Cancel Installation" FontSize="12.5" Foreground="#71717A"/>
                 </Button>
             </Grid>
 
@@ -347,7 +341,7 @@
                     <Border HorizontalAlignment="Right" Background="#111114" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="12" Padding="12,5" FlowDirection="LeftToRight">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="READY · " FontFamily="Consolas" FontSize="10" Foreground="#10B981" FontWeight="Bold"/>
-                            <TextBlock x:Name="VersionBadgeFinished" Text="v2.0.0" FontFamily="Consolas" FontSize="10" Foreground="#F4F4F5"/>
+                            <TextBlock x:Name="VersionBadgeFinished" Text="v2.2.0" FontFamily="Consolas" FontSize="10" Foreground="#F4F4F5"/>
                         </StackPanel>
                     </Border>
                 </Grid>
@@ -357,27 +351,27 @@
                         <Path Data="M 6,12 L 10,16 L 18,8" Stroke="#10B981" StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="28" Height="28" Stretch="Uniform"/>
                     </Border>
 
-                    <TextBlock Text="تم التثبيت بنجاح" FontSize="23" FontWeight="Bold" Foreground="#F4F4F5" HorizontalAlignment="Center" Margin="0,0,0,14"/>
+                    <TextBlock Text="Installation Complete" FontSize="23" FontWeight="Bold" Foreground="#F4F4F5" HorizontalAlignment="Center" Margin="0,0,0,14"/>
 
                     <Border Width="520" Background="#111114" BorderBrush="#14FFFFFF" BorderThickness="1" CornerRadius="16" Padding="16" Margin="0,0,0,12">
                         <StackPanel>
-                            <TextBlock Text="ما الجديد في هذا الإصدار:" FontSize="12" FontWeight="SemiBold" Foreground="#F4F4F5" Margin="0,0,0,8"/>
-                            <TextBlock Text="• واجهة Obsidian Workbench الاحترافية مع لوحة الأوامر السريعة Ctrl+K." FontSize="12.5" Foreground="#A1A1AA" Margin="0,0,0,4"/>
-                            <TextBlock Text="• بناء Android APK و Windows EXE ونشر GitHub Pages بضغطة واحدة." FontSize="12.5" Foreground="#A1A1AA" Margin="0,0,0,4"/>
-                            <TextBlock Text="• تحليل أخطاء البناء بالعربية وتوليد برومبت إصلاح جاهز للذكاء الاصطناعي." FontSize="12.5" Foreground="#A1A1AA"/>
+                            <TextBlock Text="What’s new in this release:" FontSize="12" FontWeight="SemiBold" Foreground="#F4F4F5" Margin="0,0,0,8"/>
+                            <TextBlock Text="• Native ACP Harness for Antigravity, Codex, and OpenCode CLIs." FontSize="12.5" Foreground="#A1A1AA" Margin="0,0,0,4"/>
+                            <TextBlock Text="• Live tool-call timeline, interactive approvals, and Auto-Heal CI loop." FontSize="12.5" Foreground="#A1A1AA" Margin="0,0,0,4"/>
+                            <TextBlock Text="• Obsidian Workbench UI with Ctrl+K command palette and auto-updates." FontSize="12.5" Foreground="#A1A1AA"/>
                         </StackPanel>
                     </Border>
 
                     <CheckBox x:Name="ShowReleaseNotesBox" Style="{StaticResource DarkCheckBox}" IsChecked="True" HorizontalAlignment="Center"
-                              Content="عرض ملاحظات الإصدار عند التشغيل"/>
+                              Content="Show release notes on first launch"/>
                 </StackPanel>
 
                 <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center">
                     <Button Style="{StaticResource PrimaryGradBtn}" Width="180" Height="42" Click="LaunchApp_Click" Margin="0,0,10,0">
-                        <TextBlock Text="تشغيل BuildBox" FontSize="13.5" FontWeight="SemiBold"/>
+                        <TextBlock Text="Launch BuildBox" FontSize="13.5" FontWeight="SemiBold"/>
                     </Button>
-                    <Button Style="{StaticResource SecondaryBtn}" Content="فتح مجلد التثبيت" Click="OpenInstallDir_Click" Margin="0,0,10,0"/>
-                    <Button Style="{StaticResource SecondaryBtn}" Content="إغلاق" Click="Close_Click"/>
+                    <Button Style="{StaticResource SecondaryBtn}" Content="Open Folder" Click="OpenInstallDir_Click" Margin="0,0,10,0"/>
+                    <Button Style="{StaticResource SecondaryBtn}" Content="Close" Click="Close_Click"/>
                 </StackPanel>
             </Grid>
 
@@ -410,9 +404,9 @@
                         <Path Data="M12,3L2,21H22L12,3ZM12,10V14M12,17V18" Stroke="#EF4444" StrokeThickness="2" StrokeStartLineCap="Round" Width="28" Height="28" Stretch="Uniform"/>
                     </Border>
 
-                    <TextBlock Text="تعذّر إكمال التثبيت" FontSize="23" FontWeight="Bold" Foreground="#F4F4F5" HorizontalAlignment="Center" Margin="0,0,0,6"/>
+                    <TextBlock Text="Installation Failed" FontSize="23" FontWeight="Bold" Foreground="#F4F4F5" HorizontalAlignment="Center" Margin="0,0,0,6"/>
                     <TextBlock x:Name="ErrorMessageText" TextWrapping="Wrap" TextAlignment="Center" FontSize="13" Foreground="#A1A1AA" Margin="0,0,0,14"
-                               Text="تعذّر الكتابة في مجلد التثبيت المحدد بسبب عدم توفر صلاحيات الوصول أو امتلاء القرص."/>
+                               Text="Unable to write to the selected installation directory. Check folder permissions or available disk space."/>
 
                     <Border Background="#111114" BorderBrush="#44EF4444" BorderThickness="1" CornerRadius="10" Padding="14,8" HorizontalAlignment="Center" Margin="0,0,0,12">
                         <TextBlock x:Name="ErrorCodeText" Text="Error Code: 0x80070005" FontFamily="Consolas" FontSize="12" Foreground="#EF4444" FlowDirection="LeftToRight"/>
@@ -421,15 +415,15 @@
                     <Button Background="Transparent" BorderThickness="0" Cursor="Hand" HorizontalAlignment="Center" Click="CopyError_Click">
                         <StackPanel Orientation="Horizontal">
                             <Path Data="M8,4H18V16H8V4ZM4,8V20H14" Stroke="#F4F4F5" StrokeThickness="1.6" Width="14" Height="14" Stretch="Uniform" Margin="0,0,6,0"/>
-                            <TextBlock x:Name="CopyErrorLabel" Text="نسخ تفاصيل الخطأ" FontSize="12.5" Foreground="#F4F4F5"/>
+                            <TextBlock x:Name="CopyErrorLabel" Text="Copy Error Details" FontSize="12.5" Foreground="#F4F4F5"/>
                         </StackPanel>
                     </Button>
                 </StackPanel>
 
                 <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center">
-                    <Button Style="{StaticResource PrimaryGradBtn}" Width="165" Height="42" Content="إعادة المحاولة" Click="StartInstall_Click" Margin="0,0,10,0"/>
-                    <Button Style="{StaticResource SecondaryBtn}" Content="فتح مجلد التثبيت" Click="OpenInstallDir_Click" Margin="0,0,10,0"/>
-                    <Button Style="{StaticResource SecondaryBtn}" Content="إغلاق" Click="Close_Click"/>
+                    <Button Style="{StaticResource PrimaryGradBtn}" Width="165" Height="42" Content="Retry" Click="StartInstall_Click" Margin="0,0,10,0"/>
+                    <Button Style="{StaticResource SecondaryBtn}" Content="Open Folder" Click="OpenInstallDir_Click" Margin="0,0,10,0"/>
+                    <Button Style="{StaticResource SecondaryBtn}" Content="Close" Click="Close_Click"/>
                 </StackPanel>
             </Grid>
 
@@ -462,16 +456,16 @@
                     <Border Width="60" Height="60" CornerRadius="16" Background="#111114" BorderBrush="#33EF4444" BorderThickness="1" Margin="0,0,0,14">
                         <Path Data="M4,7H20M9,7V4H15V7M6,7L7,20H17L18,7M10,11V17M14,11V17" Stroke="#EF4444" StrokeThickness="1.9" StrokeStartLineCap="Round" Width="28" Height="28" Stretch="Uniform"/>
                     </Border>
-                    <TextBlock Text="إلغاء تثبيت BuildBox" FontSize="23" FontWeight="Bold" Foreground="#F4F4F5" HorizontalAlignment="Center" Margin="0,0,0,6"/>
-                    <TextBlock Text="هل أنت متأكد من رغبتك في إزالة التطبيق وملفاته من جهازك؟" FontSize="13.5" Foreground="#A1A1AA" HorizontalAlignment="Center" Margin="0,0,0,16"/>
+                    <TextBlock Text="Uninstall BuildBox" FontSize="23" FontWeight="Bold" Foreground="#F4F4F5" HorizontalAlignment="Center" Margin="0,0,0,6"/>
+                    <TextBlock Text="Are you sure you want to remove BuildBox Desktop and its files from your PC?" FontSize="13.5" Foreground="#A1A1AA" HorizontalAlignment="Center" Margin="0,0,0,16"/>
 
                     <Border Background="#111114" BorderBrush="#14FFFFFF" BorderThickness="1" CornerRadius="16" Padding="16,12" HorizontalAlignment="Center" Margin="0,0,0,18">
-                        <CheckBox x:Name="DeleteAppDataBox" Style="{StaticResource DarkCheckBox}" Content="حذف إعدادات وبيانات التطبيق أيضاً"/>
+                        <CheckBox x:Name="DeleteAppDataBox" Style="{StaticResource DarkCheckBox}" Content="Also remove app settings and saved session data"/>
                     </Border>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                        <Button Style="{StaticResource DangerBtn}" Content="إلغاء التثبيت" Click="PerformUninstall_Click" Margin="0,0,12,0"/>
-                        <Button Style="{StaticResource SecondaryBtn}" Content="إبقاء التطبيق" Click="Close_Click"/>
+                        <Button Style="{StaticResource DangerBtn}" Content="Uninstall" Click="PerformUninstall_Click" Margin="0,0,12,0"/>
+                        <Button Style="{StaticResource SecondaryBtn}" Content="Keep App" Click="Close_Click"/>
                     </StackPanel>
                 </StackPanel>
 
@@ -480,9 +474,9 @@
                     <Border Width="60" Height="60" CornerRadius="30" Background="#111114" BorderBrush="#1AFFFFFF" BorderThickness="1" Margin="0,0,0,14">
                         <Path Data="M 6,12 L 10,16 L 18,8" Stroke="#F4F4F5" StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="28" Height="28" Stretch="Uniform"/>
                     </Border>
-                    <TextBlock Text="تم إلغاء التثبيت" FontSize="23" FontWeight="Bold" Foreground="#F4F4F5" HorizontalAlignment="Center" Margin="0,0,0,6"/>
-                    <TextBlock Text="تمت إزالة BuildBox بنجاح من نظامك. نأمل أن نراك مجدداً قريباً." FontSize="13" Foreground="#A1A1AA" HorizontalAlignment="Center" Margin="0,0,0,18"/>
-                    <Button Style="{StaticResource SecondaryBtn}" Content="إغلاق" Width="140" Click="Close_Click"/>
+                    <TextBlock Text="Uninstalled" FontSize="23" FontWeight="Bold" Foreground="#F4F4F5" HorizontalAlignment="Center" Margin="0,0,0,6"/>
+                    <TextBlock Text="BuildBox Desktop has been successfully removed from your system." FontSize="13" Foreground="#A1A1AA" HorizontalAlignment="Center" Margin="0,0,0,18"/>
+                    <Button Style="{StaticResource SecondaryBtn}" Content="Close" Width="140" Click="Close_Click"/>
                 </StackPanel>
 
                 <Border Grid.Row="2" Height="16"/>

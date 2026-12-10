@@ -43,7 +43,7 @@ jobs:
       - name: Build Custom Dark RTL WPF Installer (.exe)
         shell: pwsh
         run: |
-          $ver = "2.0.${{ github.run_number }}"
+          $ver = "2.2.${{ github.run_number }}"
           dotnet publish installer-wpf/BuildBoxInstaller.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:Version=$ver -o dist-out-installer
           Copy-Item "dist-out-installer/BuildBox-Setup.exe" "dist-out/BuildBox-Setup-v$ver.exe" -Force
 
@@ -59,6 +59,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          $TAG = "v2.0.${{ github.run_number }}-win"
+          $TAG = "v2.2.${{ github.run_number }}-win"
           $files = Get-ChildItem -Path "dist-out" | ForEach-Object { $_.FullName }
-          gh release create $TAG $files --title "BuildBox Windows $TAG" --notes "BuildBox Desktop v2.0.${{ github.run_number }} (Custom Dark RTL Installer + Portable ZIP)" || $true
+          gh release create $TAG $files --title "BuildBox Windows $TAG" --notes "BuildBox Desktop v2.2.${{ github.run_number }} (English Obsidian Installer + ACP AI Agent Harness)" || $true

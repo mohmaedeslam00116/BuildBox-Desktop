@@ -1430,12 +1430,13 @@ fun BuildBoxDesktopApp(
                                                     scope.launch {
                                                         isBusy = true
                                                         pushToast("جاري رفع تعديلات الوكيل إلى ${repoObj.name}...", ToastType.INFO)
-                                                        client.uploadProjectDirectory(
+                                                        client.pushProject(
                                                             token = config.token,
                                                             owner = repoObj.owner,
-                                                            repoName = repoObj.name,
+                                                            repo = repoObj.name,
                                                             branch = repoObj.defaultBranch,
-                                                            localDir = dir,
+                                                            sourcePath = dir,
+                                                            outputType = null,
                                                             isPagesOnly = false,
                                                             skipCi = false,
                                                             customCommitMessage = "AI Harness (${activeAgentSession.provider.shortLabel}): ${activeAgentSession.title}",
@@ -1474,12 +1475,13 @@ fun BuildBoxDesktopApp(
                                                                 )
                                                             )
                                                         }
-                                                        val uploadRes = client.uploadProjectDirectory(
+                                                        val uploadRes = client.pushProject(
                                                             token = config.token,
                                                             owner = repoObj.owner,
-                                                            repoName = repoObj.name,
+                                                            repo = repoObj.name,
                                                             branch = repoObj.defaultBranch,
-                                                            localDir = dir,
+                                                            sourcePath = dir,
+                                                            outputType = null,
                                                             isPagesOnly = false,
                                                             skipCi = false,
                                                             customCommitMessage = "AI Harness Auto-Heal (${activeAgentSession.provider.shortLabel})",

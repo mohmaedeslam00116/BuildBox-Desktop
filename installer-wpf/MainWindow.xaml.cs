@@ -33,9 +33,9 @@ namespace BuildBoxInstaller
 
         private readonly (string Icon, string Title, string Desc)[] _slides = new[]
         {
-            ("M13,2L4,14H11L10,22L20,10H13L13,2Z", "ابنِ بسرعة فائقة", "ارفع مجلد مشروعك أو ملف ZIP ودع السحابة تتولى تجهيز تطبيقات Android و Windows دون إعدادات محلية معقدة."),
-            ("M4,4H10V10H4V4ZM14,4H20V10H14V4ZM4,14H10V20H4V14ZM14,14H20V20H14V14Z", "قوالب جاهزة", "مسارات بناء مجهزة تلقائياً لـ Debug APK و Release APK الموقّع وحزم Windows EXE ومواقع GitHub Pages."),
-            ("M12,3V12M12,12L8,8M12,12L16,8M4,17V19A2,2 0 0,0 6,21H18A2,2 0 0,0 20,19V17", "تحديثات تلقائية", "احصل على أحدث الميزات وتحسينات الأداء وتحليل الأخطاء بالذكاء الاصطناعي فور صدورها.")
+            ("M13,2L4,14H11L10,22L20,10H13L13,2Z", "Native Multi-Agent Harness", "Drive Antigravity CLI, Codex CLI, and OpenCode CLI over bidirectional ACP with live tool streaming."),
+            ("M4,4H10V10H4V4ZM14,4H20V10H14V4ZM4,14H10V20H4V14ZM14,14H20V20H14V14Z", "Interactive Approvals & Auto-Heal", "Approve file edits and shell commands safely, then push and auto-fix GitHub Actions build failures."),
+            ("M12,3V12M12,12L8,8M12,12L16,8M4,17V19A2,2 0 0,0 6,21H18A2,2 0 0,0 20,19V17", "Cloud Builds & Releases", "Package Android APKs, Windows EXEs, and GitHub Pages with seamless automatic updates.")
         };
 
         public MainWindow(bool uninstallMode = false, bool silentMode = false, string? customDir = null, bool autoLaunch = false)
@@ -46,7 +46,7 @@ namespace BuildBoxInstaller
             _autoLaunch = autoLaunch;
 
             var ver = Assembly.GetExecutingAssembly().GetName().Version;
-            _appVersion = ver != null ? $"v{ver.Major}.{ver.Minor}.{ver.Build}" : "v2.0.0";
+            _appVersion = ver != null ? $"v{ver.Major}.{ver.Minor}.{ver.Build}" : "v2.2.0";
             VersionBadgeWelcome.Text = _appVersion;
             VersionBadgeFinished.Text = _appVersion;
 
@@ -69,9 +69,9 @@ namespace BuildBoxInstaller
                 UpgradeBadge.Visibility = Visibility.Visible;
                 bool same = string.Equals($"v{existingVer.TrimStart('v')}", _appVersion, StringComparison.OrdinalIgnoreCase);
                 UpgradeBadgeText.Text = same
-                    ? $"الإصدار المثبت حالياً: v{existingVer.TrimStart('v')} (إعادة تثبيت / إصلاح)"
-                    : $"ترقية من v{existingVer.TrimStart('v')} إلى {_appVersion}";
-                WelcomeInstallBtnText.Text = same ? "إعادة تثبيت" : "تحديث الآن";
+                    ? $"Installed: v{existingVer.TrimStart('v')} (Reinstall / Repair)"
+                    : $"Updating from v{existingVer.TrimStart('v')} to {_appVersion}";
+                WelcomeInstallBtnText.Text = same ? "Reinstall" : "Update Now";
             }
 
             _slideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.8) };
@@ -125,11 +125,11 @@ namespace BuildBoxInstaller
                 if (drive.IsReady)
                 {
                     double freeGb = drive.AvailableFreeSpace / (1024.0 * 1024.0 * 1024.0);
-                    freeText = $"  |  المتوفر: {freeGb:0.0} GB";
+                    freeText = $"  |  Available: {freeGb:0.0} GB";
                 }
             }
             catch { }
-            RequiredSpaceText.Text = $"المساحة المطلوبة: {reqMb:0} MB{freeText}";
+            RequiredSpaceText.Text = $"Required space: {reqMb:0} MB{freeText}";
         }
 
         private void Log(string msg)
@@ -210,7 +210,7 @@ namespace BuildBoxInstaller
         {
             using var dlg = new System.Windows.Forms.FolderBrowserDialog
             {
-                Description = "اختر مجلد تثبيت BuildBox",
+                Description = "Select BuildBox installation folder",
                 SelectedPath = Directory.Exists(InstallPathBox.Text) ? InstallPathBox.Text : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
             };
             if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK)
@@ -268,7 +268,7 @@ namespace BuildBoxInstaller
         private async void StartInstall_Click(object sender, RoutedEventArgs e)
         {
             ShowView(ViewInstalling);
-            SetProgress(0, "جارٍ التحضير للتثبيت...");
+            SetProgress(0, "Preparing installation...");
 
             _installCts?.Cancel();
             _installCts = new CancellationTokenSource();
@@ -282,7 +282,7 @@ namespace BuildBoxInstaller
             try
             {
                 await Task.Run(() => RunInstallation(targetDir, addDesktop, addStartMenu, addStartup, ct), ct);
-                SetProgress(100, "اكتمل التثبيت!");
+                SetProgress(100, "Installation complete!");
                 await Task.Delay(350);
                 ShowView(ViewFinished);
             }
@@ -302,12 +302,11 @@ namespace BuildBoxInstaller
         private void CancelInstall_Click(object sender, RoutedEventArgs e)
         {
             var res = System.Windows.MessageBox.Show(
-                "هل تريد إلغاء عملية التثبيت والتراجع عن التغييرات؟",
-                "تأكيد الإلغاء",
+                "Cancel installation and revert any changes?",
+                "Confirm Cancel",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Question,
-                MessageBoxResult.No,
-                System.Windows.MessageBoxOptions.RightAlign | System.Windows.MessageBoxOptions.RtlReading
+                MessageBoxResult.No
             );
             if (res == MessageBoxResult.Yes)
             {
@@ -330,20 +329,20 @@ namespace BuildBoxInstaller
         private void ValidateTargetDirectory(string targetDir)
         {
             if (string.IsNullOrWhiteSpace(targetDir))
-                throw new ArgumentException("مسار التثبيت غير صالح.");
+                throw new ArgumentException("Invalid installation path.");
 
             string fullPath = Path.GetFullPath(targetDir);
             string root = Path.GetPathRoot(fullPath) ?? "C:\\";
             var drive = new DriveInfo(root);
             if (!drive.IsReady)
-                throw new IOException($"القرص {root} غير جاهز للكتابة.");
+                throw new IOException($"Drive {root} is not ready for writing.");
 
             long requiredWithBuffer = _requiredBytes + (25L * 1024 * 1024);
             if (drive.AvailableFreeSpace < requiredWithBuffer)
             {
                 double needMb = requiredWithBuffer / (1024.0 * 1024.0);
                 double availMb = drive.AvailableFreeSpace / (1024.0 * 1024.0);
-                throw new IOException($"لا توجد مساحة كافية على القرص {root}. المطلوب {needMb:0} MB والمتاح {availMb:0} MB.");
+                throw new IOException($"Insufficient disk space on {root}. Required: {needMb:0} MB, Available: {availMb:0} MB.");
             }
 
             Directory.CreateDirectory(fullPath);
@@ -357,10 +356,10 @@ namespace BuildBoxInstaller
             _logBuilder.Clear();
             Log($"Starting installation v{_appVersion} to '{targetDir}'");
 
-            SetProgress(3, "جارٍ التحقق من المساحة وصلاحيات الكتابة...");
+            SetProgress(3, "Checking disk space and permissions...");
             ValidateTargetDirectory(targetDir);
 
-            SetProgress(6, "جارٍ التحقق من العمليات الجارية...");
+            SetProgress(6, "Checking running processes...");
             foreach (var proc in Process.GetProcessesByName("BuildBox"))
             {
                 try
@@ -373,7 +372,7 @@ namespace BuildBoxInstaller
             }
 
             using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("BuildBoxPayload.zip")
-                ?? throw new InvalidOperationException("لم يتم العثور على حزمة التطبيق المدمجة داخل المثبت.");
+                ?? throw new InvalidOperationException("Embedded application payload was not found.");
 
             using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
             int total = Math.Max(1, archive.Entries.Count);
@@ -383,7 +382,7 @@ namespace BuildBoxInstaller
 
             try
             {
-                SetProgress(10, $"جارٍ فك الملفات (0 / {total})...");
+                SetProgress(10, $"Extracting files (0 / {total})...");
                 foreach (var entry in archive.Entries)
                 {
                     ct.ThrowIfCancellationRequested();
@@ -406,15 +405,15 @@ namespace BuildBoxInstaller
                     if (done % 5 == 0 || done == total)
                     {
                         int pct = 10 + (int)(done * 72.0 / total);
-                        SetProgress(pct, $"جارٍ نسخ الملفات ({done} / {total})...");
+                        SetProgress(pct, $"Copying files ({done} / {total})...");
                     }
                 }
 
                 string appExe = Path.Combine(targetDir, "BuildBox.exe");
                 if (!File.Exists(appExe))
-                    throw new FileNotFoundException("تعذّر التحقق من وجود ملف التشغيل BuildBox.exe بعد فك الحزمة.", appExe);
+                    throw new FileNotFoundException("Could not verify BuildBox.exe after extraction.", appExe);
 
-                SetProgress(86, "جارٍ تثبيت أداة إلغاء التثبيت...");
+                SetProgress(86, "Installing uninstaller...");
                 string selfExe = Process.GetCurrentProcess().MainModule?.FileName ?? Environment.ProcessPath ?? "";
                 string uninstallExe = Path.Combine(targetDir, "Uninstall.exe");
                 if (!string.IsNullOrEmpty(selfExe) && File.Exists(selfExe) &&
@@ -424,7 +423,7 @@ namespace BuildBoxInstaller
                     createdFiles.Add(uninstallExe);
                 }
 
-                SetProgress(92, "جارٍ إنشاء الاختصارات...");
+                SetProgress(92, "Creating shortcuts...");
                 if (addDesktop)
                 {
                     string desktopLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "BuildBox Desktop.lnk");
@@ -435,7 +434,7 @@ namespace BuildBoxInstaller
                     string smDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "BuildBox Desktop");
                     Directory.CreateDirectory(smDir);
                     CreateShortcut(Path.Combine(smDir, "BuildBox Desktop.lnk"), appExe, "BuildBox Desktop");
-                    CreateShortcut(Path.Combine(smDir, "Uninstall BuildBox Desktop.lnk"), uninstallExe, "إلغاء تثبيت BuildBox", "--uninstall");
+                    CreateShortcut(Path.Combine(smDir, "Uninstall BuildBox Desktop.lnk"), uninstallExe, "Uninstall BuildBox Desktop", "--uninstall");
                 }
 
                 using (var runKey = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", writable: true))
@@ -444,7 +443,7 @@ namespace BuildBoxInstaller
                     else runKey?.DeleteValue("BuildBoxDesktop", throwOnMissingValue: false);
                 }
 
-                SetProgress(97, "جارٍ تسجيل التطبيق في Windows...");
+                SetProgress(97, "Registering application with Windows...");
                 int estimatedKb = (int)Math.Max(1024, _requiredBytes / 1024);
                 using (var uninstKey = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\BuildBoxDesktop"))
                 {
@@ -527,7 +526,7 @@ namespace BuildBoxInstaller
             try
             {
                 System.Windows.Clipboard.SetText(string.IsNullOrEmpty(_lastErrorDetails) ? ErrorMessageText.Text : _lastErrorDetails);
-                CopyErrorLabel.Text = "تم النسخ ✓";
+                CopyErrorLabel.Text = "Copied ✓";
             }
             catch { }
         }

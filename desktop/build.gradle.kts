@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "com.buildbox.desktop"
-version = "2.0.0"
+version = "2.2.0"
 
 java {
     toolchain {
@@ -32,7 +32,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
             packageName = "BuildBox"
-            packageVersion = "2.0.0"
+            packageVersion = "2.2.0"
             description = "BuildBox Desktop - Build Android APKs, Windows Apps & GitHub Pages"
             vendor = "BuildBox"
 
@@ -60,7 +60,7 @@ val generateDesktopConfig by tasks.registering {
     val outDir = generatedConfigDir
     val clientId = System.getenv("GITHUB_OAUTH_CLIENT_ID").orEmpty().trim()
     val runNum = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
-    val appVersion = "2.0.$runNum"
+    val appVersion = "2.2.$runNum"
     inputs.property("clientId", clientId)
     inputs.property("appVersion", appVersion)
     outputs.dir(outDir)

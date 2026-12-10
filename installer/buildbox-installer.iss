@@ -1,6 +1,6 @@
 ; BuildBox Desktop Custom Windows Installer (Inno Setup 6)
 #ifndef AppVersion
-  #define AppVersion "2.0.0"
+  #define AppVersion "2.2.0"
 #endif
 
 [Setup]
