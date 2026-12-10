@@ -149,8 +149,9 @@ class HarnessUnitTests {
         """.trimIndent()
 
         val analysis = DesktopLogAnalyzer.analyze(sampleLog, "owner/app")
-        assertTrue(analysis.rawSnippet.contains("Unresolved reference: fooBar"))
-        assertFalse(analysis.rawSnippet.contains("2026-12-10T10:49:24"))
+        val joined = analysis.extractedLines.joinToString("\n")
+        assertTrue(joined.contains("Unresolved reference: fooBar"))
+        assertFalse(joined.contains("2026-12-10T10:49:24"))
     }
 
     @Test
