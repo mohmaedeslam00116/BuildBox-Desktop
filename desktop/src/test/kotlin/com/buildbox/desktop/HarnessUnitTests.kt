@@ -68,7 +68,7 @@ class HarnessUnitTests {
             assertTrue(openCodeArgs.contains("run"))
             assertTrue(openCodeArgs.contains("json"))
             assertTrue(openCodeArgs.contains("--continue"))
-            assertTrue(openCodeArgs.contains("--model"))
+            assertTrue(openCodeArgs.contains("-m"))
         } finally {
             tempWorkspace.deleteRecursively()
         }
