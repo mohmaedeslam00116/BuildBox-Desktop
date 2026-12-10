@@ -16,6 +16,8 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -178,6 +180,9 @@ private fun ApprovalBadgeChip(label: String, color: Color) {
 fun SteerableRunBar(
     hasDraftText: Boolean,
     pendingQueueCount: Int,
+    queuedTasks: List<QueuedHarnessTask> = emptyList(),
+    onMoveQueueTaskUp: (Long) -> Unit = {},
+    onRemoveQueueTask: (Long) -> Unit = {},
     onAction: (SteeredPromptAction) -> Unit
 ) {
     Surface(
@@ -186,46 +191,100 @@ fun SteerableRunBar(
         border = BorderStroke(1.dp, DesktopColors.BorderSubtle),
         modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()
     ) {
-        Row(
+        Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "الجولة قيد التنفيذ — الإيقاف لا يلغي التعديلات المكتملة",
-                    color = DesktopColors.TextSecondary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                if (pendingQueueCount > 0) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        "في قائمة الانتظار: $pendingQueueCount رسالة",
-                        color = DesktopColors.BrandIndigoLight,
-                        fontSize = 10.sp
+                        "الجولة قيد التنفيذ — الإيقاف لا يلغي التعديلات المكتملة",
+                        color = DesktopColors.TextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
                     )
+                    if (pendingQueueCount > 0) {
+                        Text(
+                            "في قائمة الانتظار: $pendingQueueCount رسالة",
+                            color = DesktopColors.BrandIndigoLight,
+                            fontSize = 10.sp
+                        )
+                    }
+                }
+                if (hasDraftText) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SteerActionPill(
+                            label = "إضافة للطابور",
+                            icon = Icons.Default.PlaylistAdd,
+                            accent = DesktopColors.BrandIndigoLight,
+                            onClick = { onAction(SteeredPromptAction.QUEUE) }
+                        )
+                        SteerActionPill(
+                            label = "توجيه",
+                            icon = Icons.Default.Directions,
+                            accent = DesktopColors.WarningAmber,
+                            onClick = { onAction(SteeredPromptAction.STEER) }
+                        )
+                        SteerActionPill(
+                            label = "إيقاف وإرسال",
+                            icon = Icons.Default.Stop,
+                            accent = DesktopColors.ErrorRed,
+                            onClick = { onAction(SteeredPromptAction.STOP_AND_SEND) }
+                        )
+                    }
                 }
             }
-            if (hasDraftText) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SteerActionPill(
-                        label = "إضافة للطابور",
-                        icon = Icons.Default.PlaylistAdd,
-                        accent = DesktopColors.BrandIndigoLight,
-                        onClick = { onAction(SteeredPromptAction.QUEUE) }
-                    )
-                    SteerActionPill(
-                        label = "توجيه",
-                        icon = Icons.Default.Directions,
-                        accent = DesktopColors.WarningAmber,
-                        onClick = { onAction(SteeredPromptAction.STEER) }
-                    )
-                    SteerActionPill(
-                        label = "إيقاف وإرسال",
-                        icon = Icons.Default.Stop,
-                        accent = DesktopColors.ErrorRed,
-                        onClick = { onAction(SteeredPromptAction.STOP_AND_SEND) }
-                    )
+            if (queuedTasks.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    queuedTasks.forEachIndexed { idx, task ->
+                        Surface(
+                            color = DesktopColors.Background.copy(alpha = 0.65f),
+                            shape = RoundedCornerShape(7.dp),
+                            border = BorderStroke(1.dp, DesktopColors.BorderSubtle),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "${idx + 1}. ${task.title}",
+                                    color = DesktopColors.TextPrimary,
+                                    fontSize = 10.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (idx > 0) {
+                                        Icon(
+                                            Icons.Default.ArrowUpward,
+                                            "تقديم",
+                                            tint = DesktopColors.BrandIndigoLight,
+                                            modifier = Modifier
+                                                .size(13.dp)
+                                                .pointerHoverIcon(PointerIcon.Hand)
+                                                .clickable { onMoveQueueTaskUp(task.id) }
+                                        )
+                                    }
+                                    Icon(
+                                        Icons.Default.Close,
+                                        "حذف من الطابور",
+                                        tint = DesktopColors.TextMuted,
+                                        modifier = Modifier
+                                            .size(13.dp)
+                                            .pointerHoverIcon(PointerIcon.Hand)
+                                            .clickable { onRemoveQueueTask(task.id) }
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

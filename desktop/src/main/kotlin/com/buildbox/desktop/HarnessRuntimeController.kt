@@ -1,8 +1,11 @@
 package com.buildbox.desktop
 
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicLong
 import java.io.File
 import java.util.Collections
 
@@ -18,8 +21,13 @@ class HarnessRuntimeController(
     private val onActiveProcessChanged: (Process?) -> Unit,
     private val onUpdateSession: (String, (AgentSession) -> AgentSession) -> Unit,
     private val onTraceRecorded: (HarnessTraceEvent) -> Unit,
-    private val onRefreshGitChanges: (String) -> Unit
+    private val onRefreshGitChanges: (String) -> Unit,
+    private val uiDispatcher: CoroutineDispatcher = Dispatchers.Main,
+    private val runStore: DurableRunStore = FileDurableRunStore(),
+    private val workspaceLocks: WorkspaceLockManager = WorkspaceLockManager(),
+    private val turnTimeoutMs: Long = 900_000L
 ) {
+    private val idempotencyRegistry = IdempotencyRegistry()
     fun acpKeyFor(sess: AgentSession): String = "${sess.id}:${sess.provider.name}:${sess.workspacePath}"
 
     private fun recordTrace(
@@ -38,6 +46,7 @@ class HarnessRuntimeController(
             durationMs = durationMs,
             level = level
         )
+        runStore.appendEvent(sessSnapshot.id, System.nanoTime(), eventType, detail)
         onTraceRecorded(ev)
     }
 
@@ -87,6 +96,20 @@ class HarnessRuntimeController(
 
         onClearComposer()
         val turnStartMs = System.currentTimeMillis()
+        val runId = "run-${sessSnapshot.id}-${turnStartMs}"
+        val eventSeq = AtomicLong(0L)
+        var currentRunStatus = HarnessRunStatus.QUEUED
+        runStore.saveCheckpoint(
+            DurableRunCheckpoint(
+                runId = runId,
+                sessionId = sessSnapshot.id,
+                workspacePath = sessSnapshot.workspacePath,
+                providerId = sessSnapshot.provider.id,
+                status = currentRunStatus,
+                lastSeq = 0L,
+                idempotencyKey = "turn-${sessSnapshot.id}-${queueTask.id}"
+            )
+        )
         val userItemId = "usr-${System.nanoTime()}"
         val msgItemId = "msg-${System.nanoTime()}"
         val thoughtItemId = "thought-${System.nanoTime()}"
@@ -130,7 +153,7 @@ class HarnessRuntimeController(
         }
 
         fun handleHarnessEvent(ev: HarnessStreamEvent) {
-            scope.launch(Dispatchers.Main) {
+            scope.launch(uiDispatcher) {
                 when (ev) {
                     is HarnessStreamEvent.SessionStarted -> {
                         onUpdateSession(sessSnapshot.id) { s -> s.copy(cliSessionId = ev.cliSessionId) }
@@ -239,8 +262,24 @@ class HarnessRuntimeController(
             }
         }
 
+        currentRunStatus = RunStateMachine.transition(currentRunStatus, HarnessRunStatus.RUNNING)
+        runStore.saveCheckpoint(
+            DurableRunCheckpoint(
+                runId = runId,
+                sessionId = sessSnapshot.id,
+                workspacePath = sessSnapshot.workspacePath,
+                providerId = sessSnapshot.provider.id,
+                status = currentRunStatus,
+                lastSeq = eventSeq.incrementAndGet(),
+                idempotencyKey = "turn-${sessSnapshot.id}-${queueTask.id}",
+                dispatchStatus = SideEffectDispatchStatus.STARTED_UNKNOWN
+            )
+        )
         var turnSucceeded = false
+        var timedOut = false
         var acpAttemptedAndDone = false
+        workspaceLocks.withWorkspaceLock(sessSnapshot.workspacePath) {
+            val completedWithinBudget = withTimeoutOrNull(turnTimeoutMs) {
         val acpCmd = CliHarnessRunner.buildAcpLaunchCommand(
             provider = sessSnapshot.provider,
             executablePath = exePath,
@@ -260,7 +299,7 @@ class HarnessRuntimeController(
             acp.permissionMode = sessSnapshot.permissionMode
             acp.onStreamEvent = ::handleHarnessEvent
             acp.onPermissionRequested = { req ->
-                scope.launch(Dispatchers.Main) {
+                scope.launch(uiDispatcher) {
                     recordTrace(sessSnapshot, "permission.request", req.toolTitle, level = TraceLevel.WARN)
                     onUpdateSession(sessSnapshot.id) { it.copy(pendingPermission = req) }
                 }
@@ -302,7 +341,7 @@ class HarnessRuntimeController(
                 continueSession = sessSnapshot.continueSession,
                 cliSessionId = sessSnapshot.cliSessionId,
                 onProcessStarted = { proc ->
-                    scope.launch(Dispatchers.Main) { onActiveProcessChanged(proc) }
+                    scope.launch(uiDispatcher) { onActiveProcessChanged(proc) }
                 },
                 onEvent = ::handleHarnessEvent
             )
@@ -312,6 +351,35 @@ class HarnessRuntimeController(
             }
         }
 
+                true
+            }
+            if (completedWithinBudget == null) {
+                timedOut = true
+                handleHarnessEvent(HarnessStreamEvent.ErrorNotice("انتهت مهلة الجولة (${turnTimeoutMs / 1000}s) — تحقق من حالة مساحة العمل قبل إعادة المحاولة."))
+            }
+        }
+        val finalStatus = when {
+            timedOut -> HarnessRunStatus.TIMED_OUT
+            turnSucceeded -> HarnessRunStatus.SUCCEEDED
+            else -> HarnessRunStatus.FAILED
+        }
+        runStore.saveCheckpoint(
+            DurableRunCheckpoint(
+                runId = runId,
+                sessionId = sessSnapshot.id,
+                workspacePath = sessSnapshot.workspacePath,
+                providerId = sessSnapshot.provider.id,
+                status = finalStatus,
+                lastSeq = eventSeq.incrementAndGet(),
+                idempotencyKey = "turn-${sessSnapshot.id}-${queueTask.id}",
+                dispatchStatus = when {
+                    timedOut -> SideEffectDispatchStatus.STARTED_UNKNOWN
+                    turnSucceeded -> SideEffectDispatchStatus.CONFIRMED
+                    else -> SideEffectDispatchStatus.FAILED
+                },
+                stopReason = if (timedOut) "turn_timeout" else if (turnSucceeded) "completed" else "failed"
+            )
+        )
         val elapsed = System.currentTimeMillis() - turnStartMs
         recordTrace(
             sessSnapshot,

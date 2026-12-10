@@ -34,7 +34,8 @@ data class HarnessQueueSnapshot(
     val activePriority: HarnessTaskPriority? = null,
     val pendingCount: Int = 0,
     val deferredToastCount: Int = 0,
-    val isUserTyping: Boolean = false
+    val isUserTyping: Boolean = false,
+    val pendingTasks: List<QueuedHarnessTask> = emptyList()
 )
 
 object HarnessEventQueue {
@@ -86,6 +87,31 @@ object HarnessEventQueue {
         refreshSnapshot(active = _snapshot.value.activePriority)
     }
 
+    fun removeTask(taskId: Long): Boolean {
+        val removed = synchronized(lock) { queue.removeIf { it.id == taskId } }
+        if (removed) refreshSnapshot(active = _snapshot.value.activePriority)
+        return removed
+    }
+
+    fun moveTaskUp(taskId: Long): Boolean {
+        val moved = synchronized(lock) {
+            val ordered = queue.toList().sorted()
+            val idx = ordered.indexOfFirst { it.id == taskId }
+            if (idx <= 0) return@synchronized false
+            val prev = ordered[idx - 1]
+            val curr = ordered[idx]
+            val swapped = ordered.toMutableList().apply {
+                set(idx - 1, curr.copy(id = prev.id, priority = prev.priority))
+                set(idx, prev.copy(id = curr.id, priority = curr.priority))
+            }
+            queue.clear()
+            queue.addAll(swapped)
+            true
+        }
+        if (moved) refreshSnapshot(active = _snapshot.value.activePriority)
+        return moved
+    }
+
     /**
      * HAX G3: Defer non-urgent background notifications while user is typing.
      * Returns true if deferred, false if safe to show immediately.
@@ -114,11 +140,13 @@ object HarnessEventQueue {
 
     private fun refreshSnapshot(active: HarnessTaskPriority? = _snapshot.value.activePriority) {
         val deferredCount = synchronized(lock) { deferredToasts.size }
+        val orderedTasks = queue.toList().sorted()
         _snapshot.value = HarnessQueueSnapshot(
             activePriority = active,
-            pendingCount = queue.size,
+            pendingCount = orderedTasks.size,
             deferredToastCount = deferredCount,
-            isUserTyping = isUserActivelyTyping()
+            isUserTyping = isUserActivelyTyping(),
+            pendingTasks = orderedTasks
         )
     }
 }

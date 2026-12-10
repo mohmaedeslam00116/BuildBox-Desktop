@@ -501,15 +501,10 @@ class AcpClient(
     }
 
     companion object {
+        private const val MAX_ACP_FILE_READ_BYTES = 2 * 1024 * 1024L
+
         fun validateWorkspaceFilePath(workspacePath: String, pathStr: String): File? {
-            if (workspacePath.isBlank() || pathStr.isBlank()) return null
-            val rawFile = File(pathStr)
-            if (!rawFile.isAbsolute) return null
-            return runCatching {
-                val root = File(workspacePath).canonicalFile
-                val target = rawFile.canonicalFile
-                if (target.path == root.path || target.path.startsWith(root.path + File.separator)) target else null
-            }.getOrNull()
+            return WorkspacePathSandbox.resolveInsideWorkspace(workspacePath, pathStr)
         }
     }
 
@@ -522,6 +517,15 @@ class AcpClient(
             sendRpcError(reqIdAny, -32002, "File not accessible inside workspace: $pathStr")
             return
         }
+        if (HarnessPolicyEngine.isCredentialPath(target.path)) {
+            SecurityAuditLog.record("fs/read_text_file", target.path, ToolRiskTier.R0_OBSERVE, PolicyDecision.DENY, "Protected credential path")
+            sendRpcError(reqIdAny, -32003, "Read denied for protected credential path")
+            return
+        }
+        if (target.length() > MAX_ACP_FILE_READ_BYTES) {
+            sendRpcError(reqIdAny, -32002, "File exceeds max ACP read limit (2 MB)")
+            return
+        }
         runCatching {
             val allLines = target.readLines(Charsets.UTF_8)
             val requestedLine = params.optInt("line", 1)
@@ -532,9 +536,10 @@ class AcpClient(
             val startLine = requestedLine - 1
             val limit = params.optInt("limit", allLines.size).coerceAtLeast(1)
             val slice = allLines.drop(startLine).take(limit).joinToString("\n")
+            SecurityAuditLog.record("fs/read_text_file", target.path, ToolRiskTier.R0_OBSERVE, PolicyDecision.ALLOW, "Read ${limit} lines")
             sendRpcResult(reqIdAny, JSONObject().apply { put("content", slice) })
         }.onFailure { err ->
-            sendRpcError(reqIdAny, -32000, err.message ?: "Read failed")
+            sendRpcError(reqIdAny, -32000, HarnessSecretRedactor.redact(err.message ?: "Read failed"))
         }
     }
 
@@ -549,12 +554,17 @@ class AcpClient(
             sendRpcError(reqIdAny, -32002, "Path outside workspace boundary: $pathStr")
             return
         }
+        if (HarnessPolicyEngine.isCredentialPath(target.path)) {
+            SecurityAuditLog.record("fs/write_text_file", target.path, ToolRiskTier.R1_REVERSIBLE_LOCAL, PolicyDecision.DENY, "Protected credential path")
+            sendRpcError(reqIdAny, -32003, "Write denied for protected credential path")
+            return
+        }
         runCatching {
-            target.parentFile?.mkdirs()
-            target.writeText(params.optString("content", ""), Charsets.UTF_8)
+            val receipt = WorkspacePathSandbox.writeVerifiedAtomic(target, params.optString("content", ""))
+            SecurityAuditLog.record("fs/write_text_file", target.path, ToolRiskTier.R1_REVERSIBLE_LOCAL, PolicyDecision.ALLOW, "Atomic write sha256=${receipt.afterSha256.take(12)}")
             sendRpcResult(reqIdAny, JSONObject())
         }.onFailure { err ->
-            sendRpcError(reqIdAny, -32000, err.message ?: "Write failed")
+            sendRpcError(reqIdAny, -32000, HarnessSecretRedactor.redact(err.message ?: "Write failed"))
         }
     }
 

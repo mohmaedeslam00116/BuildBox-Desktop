@@ -134,7 +134,7 @@ object AgentSessionStore {
                             o.put("toolName", item.toolName)
                             o.put("detail", item.detail)
                             o.put("outputPreview", item.outputPreview.take(1500))
-                            o.put("status", if (item.status == ToolCallStatus.RUNNING) ToolCallStatus.SUCCESS.name else item.status.name)
+                            o.put("status", if (item.status == ToolCallStatus.RUNNING) ToolCallStatus.FAILED.name else item.status.name)
                         }
                         is AgentTimelineItem.SystemNoticeItem -> {
                             o.put("kind", "notice")

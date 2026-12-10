@@ -160,11 +160,14 @@ fun AgentHarnessScreen(
     val isCliReady = activeStatus?.isInstalled == true
     val availableModels = activeStatus?.models?.takeIf { it.isNotEmpty() } ?: session.provider.suggestedModels
 
-    LaunchedEffect(session.items.size, session.items.lastOrNull()?.let {
+    val groupedEntries = remember(session.items) {
+        HarnessTimelineGrouper.group(session.items)
+    }
+    LaunchedEffect(groupedEntries.size, session.items.lastOrNull()?.let {
         if (it is AgentTimelineItem.AgentMessageItem) it.text.length else 0
     }) {
-        if (session.items.isNotEmpty()) {
-            listState.animateScrollToItem(session.items.lastIndex)
+        if (!showScrollToBottom && groupedEntries.isNotEmpty()) {
+            listState.animateScrollToItem(groupedEntries.lastIndex)
         }
     }
 
@@ -746,9 +749,6 @@ fun AgentHarnessScreen(
                     }
                 }
             } else {
-                val groupedEntries = remember(session.items) {
-                    HarnessTimelineGrouper.group(session.items)
-                }
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
@@ -757,7 +757,16 @@ fun AgentHarnessScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item { Spacer(Modifier.height(8.dp)) }
-                    items(groupedEntries, key = { it.key }) { entry ->
+                    items(
+                        items = groupedEntries,
+                        key = { it.key },
+                        contentType = { entry ->
+                            when (entry) {
+                                is GroupedTimelineEntry.ActivityGroup -> "activity_group"
+                                is GroupedTimelineEntry.SingleItem -> entry.item::class.simpleName ?: "item"
+                            }
+                        }
+                    ) { entry ->
                         Box(
                             modifier = Modifier.fillMaxWidth(),
                             contentAlignment = Alignment.Center
@@ -807,8 +816,8 @@ fun AgentHarnessScreen(
                             .pointerHoverIcon(PointerIcon.Hand)
                             .clickable {
                                 uiScope.launch {
-                                    if (session.items.isNotEmpty()) {
-                                        listState.animateScrollToItem(session.items.lastIndex)
+                                    if (groupedEntries.isNotEmpty()) {
+                                        listState.animateScrollToItem(groupedEntries.lastIndex)
                                     }
                                 }
                             }
@@ -851,6 +860,9 @@ fun AgentHarnessScreen(
                 SteerableRunBar(
                     hasDraftText = composerText.isNotBlank(),
                     pendingQueueCount = queueSnap.pendingCount,
+                    queuedTasks = queueSnap.pendingTasks,
+                    onMoveQueueTaskUp = { HarnessEventQueue.moveTaskUp(it) },
+                    onRemoveQueueTask = { HarnessEventQueue.removeTask(it) },
                     onAction = { action ->
                         val draft = composerText.trim()
                         when (action) {
@@ -874,6 +886,25 @@ fun AgentHarnessScreen(
                             }
                         }
                     }
+                )
+            }
+        }
+
+        if (gitChanges.isNotEmpty() && !showChangesDrawer) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                HarnessPendingEditsBar(
+                    changesCount = gitChanges.size,
+                    isRunning = session.isRunning,
+                    onReviewChanges = {
+                        onRefreshGitChanges()
+                        showChangesDrawer = true
+                    },
+                    onRevertAll = onRevertAllChanges
                 )
             }
         }
@@ -1631,14 +1662,11 @@ private fun AgentMessageCard(
                     }
                 }
 
-                SelectionContainer {
-                    Text(
-                        text = item.text.ifBlank { if (item.isStreaming) "جاري التفكير والتنفيذ..." else "" },
-                        color = DesktopColors.TextPrimary,
-                        fontSize = 13.5.sp,
-                        lineHeight = 20.sp
-                    )
-                }
+                HarnessMarkdownText(
+                    markdown = item.text,
+                    isStreaming = item.isStreaming,
+                    onCopyCode = onCopyText
+                )
 
                 if (item.sources.isNotEmpty() && !item.isStreaming) {
                     Row(

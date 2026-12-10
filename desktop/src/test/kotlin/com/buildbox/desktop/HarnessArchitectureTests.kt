@@ -110,4 +110,40 @@ class HarnessArchitectureTests {
         assertTrue(grouped[2] is GroupedTimelineEntry.SingleItem)
         assertTrue(grouped[3] is GroupedTimelineEntry.SingleItem)
     }
+
+    @Test
+    fun `secret redactor masks GitHub, API, and Bearer tokens`() {
+        val raw = "token=ghp_1234567890abcdef123456 key=sk-proj1234567890abcdef12 auth=Bearer mySecretJwtToken123"
+        val clean = HarnessSecretRedactor.redact(raw)
+        assertFalse(clean.contains("ghp_1234567890"))
+        assertFalse(clean.contains("sk-proj1234567890"))
+        assertFalse(clean.contains("mySecretJwtToken123"))
+        assertTrue(clean.contains("[REDACTED_GH_TOKEN]"))
+        assertTrue(clean.contains("[REDACTED_API_KEY]"))
+        assertTrue(clean.contains("[REDACTED_TOKEN]"))
+    }
+
+    @Test
+    fun `event queue supports reordering and removing queued user prompts`() {
+        HarnessEventQueue.clearBackgroundTasks()
+        while (HarnessEventQueue.pollNext() != null) { /* drain */ }
+
+        val t1 = HarnessEventQueue.enqueue(HarnessTaskPriority.URGENT_USER, "First task")
+        val t2 = HarnessEventQueue.enqueue(HarnessTaskPriority.URGENT_USER, "Second task")
+        assertTrue(HarnessEventQueue.moveTaskUp(t2.id))
+        val firstPolled = HarnessEventQueue.pollNext()
+        assertEquals("Second task", firstPolled?.title)
+        assertTrue(HarnessEventQueue.removeTask(t2.id) || HarnessEventQueue.removeTask(t1.id))
+        HarnessEventQueue.markIdle()
+    }
+
+    @Test
+    fun `markdown parser handles unclosed streaming code fences gracefully`() {
+        val blocks = HarnessMarkdownParser.parse("# Title\n```kotlin\nfun demo() {")
+        assertEquals(2, blocks.size)
+        assertTrue(blocks[0] is MarkdownBlock.Heading)
+        val fence = blocks[1] as MarkdownBlock.CodeFence
+        assertEquals("kotlin", fence.language)
+        assertFalse(fence.isClosed)
+    }
 }

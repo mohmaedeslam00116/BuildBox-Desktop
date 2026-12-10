@@ -254,12 +254,12 @@ fun EnhancedToolCallCard(
                                 modifier = Modifier
                                     .size(13.dp)
                                     .pointerHoverIcon(PointerIcon.Hand)
-                                    .clickable { onCopyText(item.outputPreview) }
+                                    .clickable { onCopyText(HarnessSecretRedactor.redact(item.outputPreview)) }
                             )
                         }
                         SelectionContainer {
                             Text(
-                                item.outputPreview,
+                                HarnessSecretRedactor.redact(item.outputPreview),
                                 color = DesktopColors.TextSecondary,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 11.sp
