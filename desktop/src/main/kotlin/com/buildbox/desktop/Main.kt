@@ -42,7 +42,9 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.awt.Desktop
 import java.awt.Toolkit
@@ -272,7 +274,73 @@ fun BuildBoxDesktopApp(
     var isLoadingWhatsNew by remember { mutableStateOf(false) }
     var showCommandPalette by remember { mutableStateOf(false) }
     var showSettingsModal by remember { mutableStateOf(false) }
+    var settingsModalSection by remember { mutableStateOf("general") }
     var expandedSidebarRepo by remember { mutableStateOf<String?>(null) }
+
+    // AI Agent Harness State
+    var cliStatuses by remember { mutableStateOf<Map<CliProvider, CliStatus>>(emptyMap()) }
+    var isDetectingClis by remember { mutableStateOf(false) }
+    var activeCliProcess by remember { mutableStateOf<Process?>(null) }
+    val acpClients = remember { mutableMapOf<String, AcpClient>() }
+    DisposableEffect(Unit) {
+        onDispose {
+            acpClients.values.forEach { it.close() }
+            acpClients.clear()
+        }
+    }
+    var harnessComposerText by remember { mutableStateOf("") }
+    var agentSessions by remember {
+        mutableStateOf(
+            AgentSessionStore.loadSessions().ifEmpty {
+                listOf(
+                    AgentSession(
+                        id = "session-${System.currentTimeMillis()}",
+                        title = "جلسة الوكيل الرئيسية",
+                        provider = CliProvider.fromIdOrName(config.defaultCliProvider),
+                        permissionMode = HarnessPermissionMode.fromName(config.defaultPermissionMode),
+                        model = config.defaultAgentModel.ifBlank { "auto" },
+                        linkedRepoFullName = config.lastRepoFullName
+                    )
+                )
+            }
+        )
+    }
+    var activeAgentSessionId by remember { mutableStateOf(agentSessions.first().id) }
+    val activeAgentSession = agentSessions.firstOrNull { it.id == activeAgentSessionId } ?: agentSessions.first()
+    var gitChanges by remember { mutableStateOf<List<WorkspaceFileChange>>(emptyList()) }
+
+    fun refreshGitChanges(path: String = activeAgentSession.workspacePath) {
+        scope.launch {
+            gitChanges = AgentSessionStore.inspectGitChanges(path)
+        }
+    }
+
+    LaunchedEffect(activeAgentSession.id, activeAgentSession.workspacePath) {
+        refreshGitChanges(activeAgentSession.workspacePath)
+    }
+
+    LaunchedEffect(agentSessions) {
+        if (agentSessions.none { it.isRunning }) {
+            AgentSessionStore.saveSessions(agentSessions)
+        }
+    }
+
+    fun updateActiveSession(transform: (AgentSession) -> AgentSession) {
+        val targetId = activeAgentSession.id
+        agentSessions = agentSessions.map { if (it.id == targetId) transform(it) else it }
+    }
+
+    fun refreshCliStatuses() {
+        scope.launch {
+            isDetectingClis = true
+            cliStatuses = CliHarnessRunner.detectAllClis(config)
+            isDetectingClis = false
+        }
+    }
+
+    LaunchedEffect(config.agyExecutablePath, config.codexExecutablePath, config.opencodeExecutablePath) {
+        refreshCliStatuses()
+    }
 
     var profile by remember { mutableStateOf<UserProfile?>(null) }
     var repos by remember { mutableStateOf<List<RepoItem>>(emptyList()) }
@@ -288,6 +356,301 @@ fun BuildBoxDesktopApp(
         scope.launch {
             delay(4000L)
             toasts = toasts.filterNot { it.id == toast.id }
+        }
+    }
+
+    fun acpKeyFor(sess: AgentSession): String = "${sess.id}:${sess.provider.name}:${sess.workspacePath}"
+
+    fun resolveActivePermission(requestId: String, optionId: String?) {
+        val sess = activeAgentSession
+        val clientAcp = acpClients[acpKeyFor(sess)]
+        clientAcp?.resolvePermission(requestId, optionId)
+        updateActiveSession { it.copy(pendingPermission = null) }
+    }
+
+    fun stopActiveCliProcess() {
+        val sess = activeAgentSession
+        acpClients[acpKeyFor(sess)]?.let { acp ->
+            acp.sendCancel()
+            acp.resolvePermission(sess.pendingPermission?.requestId.orEmpty(), null)
+        }
+        val proc = activeCliProcess
+        if (proc != null) {
+            try {
+                proc.descendants().forEach { it.destroyForcibly() }
+                proc.destroyForcibly()
+            } catch (_: Exception) {
+            }
+            activeCliProcess = null
+        }
+        updateActiveSession { sess ->
+            sess.copy(
+                isRunning = false,
+                items = sess.items.map { item ->
+                    if (item is AgentTimelineItem.AgentMessageItem && item.isStreaming) {
+                        item.copy(isStreaming = false)
+                    } else if (item is AgentTimelineItem.ToolCallItem && item.status == ToolCallStatus.RUNNING) {
+                        item.copy(status = ToolCallStatus.FAILED, outputPreview = "تم إيقاف التنفيذ بواسطة المستخدم.")
+                    } else item
+                }
+            )
+        }
+        pushToast("تم إيقاف تنفيذ الوكيل.", ToastType.INFO)
+    }
+
+    fun createNewAgentSession(
+        workspacePath: String = activeAgentSession.workspacePath,
+        linkedRepoFullName: String = selectedRepo?.fullName ?: activeAgentSession.linkedRepoFullName
+    ) {
+        val next = AgentSession(
+            id = "session-${System.nanoTime()}",
+            title = "جلسة ${agentSessions.size + 1}",
+            provider = CliProvider.fromIdOrName(config.defaultCliProvider),
+            permissionMode = HarnessPermissionMode.fromName(config.defaultPermissionMode),
+            model = config.defaultAgentModel.ifBlank { "auto" },
+            workspacePath = workspacePath,
+            linkedRepoFullName = linkedRepoFullName
+        )
+        agentSessions = listOf(next) + agentSessions
+        activeAgentSessionId = next.id
+    }
+
+    fun runAgentPrompt(promptText: String) {
+        val cleanPrompt = promptText.trim()
+        if (cleanPrompt.isEmpty() || activeAgentSession.isRunning) return
+
+        val sessSnapshot = activeAgentSession
+        val status = cliStatuses[sessSnapshot.provider]
+        val exePath = status?.resolvedPath?.takeIf { it.isNotBlank() }
+            ?: CliHarnessRunner.resolveExecutable(
+                sessSnapshot.provider.binaryName,
+                CliHarnessRunner.customPathFor(sessSnapshot.provider, config)
+            )
+
+        if (exePath.isNullOrBlank()) {
+            updateActiveSession { s ->
+                s.copy(
+                    items = s.items + AgentTimelineItem.SystemNoticeItem(
+                        id = "err-${System.nanoTime()}",
+                        title = "${sessSnapshot.provider.displayName} غير مثبّت",
+                        detail = "لم يتم العثور على ${sessSnapshot.provider.binaryName}. ثبّته بالأمر: ${sessSnapshot.provider.installCommand} أو حدد المسار من إعدادات CLI.",
+                        isError = true
+                    )
+                )
+            }
+            pushToast("${sessSnapshot.provider.shortLabel} غير مثبّت على الجهاز", ToastType.ERROR)
+            return
+        }
+
+        harnessComposerText = ""
+        val userItemId = "usr-${System.nanoTime()}"
+        val msgItemId = "msg-${System.nanoTime()}"
+        val nowStr = java.time.LocalTime.now().toString().take(8)
+        val autoTitle = if (sessSnapshot.items.isEmpty()) cleanPrompt.take(34) else sessSnapshot.title
+
+        updateActiveSession { s ->
+            s.copy(
+                title = autoTitle,
+                isRunning = true,
+                updatedAt = System.currentTimeMillis(),
+                items = s.items + listOf(
+                    AgentTimelineItem.UserPromptItem(
+                        id = userItemId,
+                        text = cleanPrompt,
+                        timestamp = nowStr,
+                        provider = sessSnapshot.provider,
+                        workspacePath = sessSnapshot.workspacePath
+                    ),
+                    AgentTimelineItem.AgentMessageItem(
+                        id = msgItemId,
+                        text = "",
+                        isStreaming = true,
+                        provider = sessSnapshot.provider,
+                        model = sessSnapshot.model
+                    )
+                )
+            )
+        }
+
+        val thoughtItemId = "thought-${System.nanoTime()}"
+
+        fun handleHarnessEvent(ev: HarnessStreamEvent) {
+            scope.launch(Dispatchers.Main) {
+                when (ev) {
+                    is HarnessStreamEvent.SessionStarted -> {
+                        updateActiveSession { s -> s.copy(cliSessionId = ev.cliSessionId) }
+                    }
+                    is HarnessStreamEvent.TransportChanged -> {
+                        updateActiveSession { s -> s.copy(transportMode = ev.mode) }
+                    }
+                    is HarnessStreamEvent.ThoughtDelta -> {
+                        updateActiveSession { s ->
+                            val hasThought = s.items.any { it.id == thoughtItemId }
+                            val nextItems = if (hasThought) {
+                                s.items.map { item ->
+                                    if (item is AgentTimelineItem.ThoughtItem && item.id == thoughtItemId) {
+                                        item.copy(text = item.text + ev.text)
+                                    } else item
+                                }
+                            } else {
+                                val msgIdx = s.items.indexOfLast { it.id == msgItemId }
+                                val tItem = AgentTimelineItem.ThoughtItem(id = thoughtItemId, text = ev.text)
+                                if (msgIdx >= 0) s.items.toMutableList().apply { add(msgIdx, tItem) } else s.items + tItem
+                            }
+                            s.copy(items = nextItems)
+                        }
+                    }
+                    is HarnessStreamEvent.TextDelta -> {
+                        updateActiveSession { s ->
+                            s.copy(
+                                items = s.items.map { item ->
+                                    if (item is AgentTimelineItem.AgentMessageItem && item.id == msgItemId) {
+                                        val nextText = if (ev.isReplace) ev.text else item.text + ev.text
+                                        item.copy(text = nextText)
+                                    } else item
+                                }
+                            )
+                        }
+                    }
+                    is HarnessStreamEvent.ToolStarted -> {
+                        val toolId = "tool-${ev.callId}"
+                        updateActiveSession { s ->
+                            val already = s.items.any { it.id == toolId }
+                            val nextItems = if (already) {
+                                s.items.map {
+                                    if (it is AgentTimelineItem.ToolCallItem && it.id == toolId) {
+                                        it.copy(toolName = ev.toolName, detail = ev.detail.ifBlank { it.detail })
+                                    } else it
+                                }
+                            } else {
+                                val msgIdx = s.items.indexOfLast { it.id == msgItemId }
+                                val newTool = AgentTimelineItem.ToolCallItem(
+                                    id = toolId,
+                                    toolName = ev.toolName,
+                                    detail = ev.detail,
+                                    status = ToolCallStatus.RUNNING
+                                )
+                                if (msgIdx >= 0) s.items.toMutableList().apply { add(msgIdx, newTool) } else s.items + newTool
+                            }
+                            s.copy(items = nextItems)
+                        }
+                    }
+                    is HarnessStreamEvent.ToolFinished -> {
+                        val toolId = "tool-${ev.callId}"
+                        updateActiveSession { s ->
+                            s.copy(
+                                items = s.items.map { item ->
+                                    if (item is AgentTimelineItem.ToolCallItem && item.id == toolId) {
+                                        item.copy(
+                                            status = if (ev.success) ToolCallStatus.SUCCESS else ToolCallStatus.FAILED,
+                                            outputPreview = ev.outputPreview
+                                        )
+                                    } else item
+                                }
+                            )
+                        }
+                    }
+                    is HarnessStreamEvent.UsageReported -> {
+                        updateActiveSession { s -> s.copy(totalTokensText = ev.summary) }
+                    }
+                    is HarnessStreamEvent.ErrorNotice -> {
+                        updateActiveSession { s ->
+                            s.copy(
+                                items = s.items + AgentTimelineItem.SystemNoticeItem(
+                                    id = "err-${System.nanoTime()}",
+                                    title = "ملاحظة من ${sessSnapshot.provider.shortLabel}",
+                                    detail = ev.message,
+                                    isError = true
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        scope.launch {
+            var acpSucceeded = false
+            val acpCmd = CliHarnessRunner.buildAcpLaunchCommand(
+                provider = sessSnapshot.provider,
+                executablePath = exePath,
+                acpCommandPath = status?.acpCommandPath.orEmpty(),
+                workspacePath = sessSnapshot.workspacePath
+            )
+
+            if (acpCmd != null) {
+                val key = acpKeyFor(sessSnapshot)
+                val acp = acpClients.getOrPut(key) {
+                    AcpClient(
+                        provider = sessSnapshot.provider,
+                        launchCommand = acpCmd,
+                        workspacePath = sessSnapshot.workspacePath
+                    )
+                }
+                acp.permissionMode = sessSnapshot.permissionMode
+                acp.onStreamEvent = ::handleHarnessEvent
+                acp.onPermissionRequested = { req ->
+                    scope.launch(Dispatchers.Main) {
+                        updateActiveSession { it.copy(pendingPermission = req) }
+                    }
+                }
+
+                val connRes = acp.ensureConnected()
+                if (connRes.isSuccess) {
+                    val sidRes = acp.ensureSession(if (sessSnapshot.continueSession) sessSnapshot.cliSessionId else null)
+                    if (sidRes.isSuccess) {
+                        val sid = sidRes.getOrThrow()
+                        handleHarnessEvent(HarnessStreamEvent.TransportChanged(HarnessTransportMode.ACP_PERSISTENT))
+                        handleHarnessEvent(HarnessStreamEvent.SessionStarted(sid))
+                        val promptRes = acp.sendPrompt(sid, cleanPrompt, sessSnapshot.model)
+                        acpSucceeded = true
+                        promptRes.onFailure { err ->
+                            handleHarnessEvent(HarnessStreamEvent.ErrorNotice(err.message ?: "توقفت جولة ACP"))
+                        }
+                    } else {
+                        acp.close()
+                        acpClients.remove(key)
+                    }
+                } else {
+                    acp.close()
+                    acpClients.remove(key)
+                }
+            }
+
+            if (!acpSucceeded) {
+                handleHarnessEvent(HarnessStreamEvent.TransportChanged(HarnessTransportMode.HEADLESS_FALLBACK))
+                val result = CliHarnessRunner.runPromptStreaming(
+                    provider = sessSnapshot.provider,
+                    executablePath = exePath,
+                    prompt = cleanPrompt,
+                    model = sessSnapshot.model,
+                    permissionMode = sessSnapshot.permissionMode,
+                    workspacePath = sessSnapshot.workspacePath,
+                    continueSession = sessSnapshot.continueSession,
+                    cliSessionId = sessSnapshot.cliSessionId,
+                    onProcessStarted = { proc ->
+                        scope.launch(Dispatchers.Main) { activeCliProcess = proc }
+                    },
+                    onEvent = ::handleHarnessEvent
+                )
+                result.onFailure { err ->
+                    handleHarnessEvent(HarnessStreamEvent.ErrorNotice(err.message ?: "فشل تشغيل الوكيل"))
+                }
+            }
+
+            activeCliProcess = null
+            refreshGitChanges(sessSnapshot.workspacePath)
+            updateActiveSession { s ->
+                s.copy(
+                    isRunning = false,
+                    pendingPermission = null,
+                    items = s.items.map { item ->
+                        if (item is AgentTimelineItem.AgentMessageItem && item.id == msgItemId) {
+                            item.copy(isStreaming = false)
+                        } else item
+                    }
+                )
+            }
         }
     }
 
@@ -770,13 +1133,13 @@ fun BuildBoxDesktopApp(
                     )
                 } else {
                     Row(modifier = Modifier.fillMaxSize()) {
-                        // Antigravity Project-Tree Sidebar (248dp)
+                        // Antigravity / Claude Clean Sidebar (238dp)
                         Column(
                             modifier = Modifier
-                                .width(248.dp)
+                                .width(238.dp)
                                 .fillMaxHeight()
                                 .background(DesktopColors.SidebarBg)
-                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(
@@ -812,7 +1175,9 @@ fun BuildBoxDesktopApp(
                                 // Top Workspace Tools
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     val activeWatchCount = config.watchRules.count { it.enabled }
+                                    val runningAgentsCount = agentSessions.count { it.isRunning }
                                     val toolItems = listOf(
+                                        Triple(DesktopTab.AGENT_HARNESS, Icons.Default.Terminal, if (runningAgentsCount > 0) "حي" else null),
                                         Triple(DesktopTab.AUTOMATIONS, Icons.Default.Visibility, if (activeWatchCount > 0) activeWatchCount.toString() else null),
                                         Triple(DesktopTab.TEMPLATES, Icons.Default.AutoAwesome, null),
                                         Triple(DesktopTab.UPDATE_PROJECT, Icons.Default.DriveFolderUpload, null),
@@ -828,6 +1193,69 @@ fun BuildBoxDesktopApp(
                                             badgeCount = badge,
                                             onClick = { selectedTab = tab }
                                         )
+                                    }
+                                }
+
+                                HorizontalDivider(color = DesktopColors.BorderSubtle, thickness = 1.dp)
+
+                                // Agent Sessions Quick Switcher
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("جلسات الوكيل", color = DesktopColors.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        "+ جديد",
+                                        color = DesktopColors.BrandIndigoLight,
+                                        fontSize = 11.sp,
+                                        modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable {
+                                            createNewAgentSession()
+                                            selectedTab = DesktopTab.AGENT_HARNESS
+                                        }
+                                    )
+                                }
+
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    agentSessions.take(4).forEach { sess ->
+                                        val isSessSelected = selectedTab == DesktopTab.AGENT_HARNESS && activeAgentSession.id == sess.id
+                                        Surface(
+                                            color = if (isSessSelected) DesktopColors.SurfaceVariant.copy(alpha = 0.72f) else Color.Transparent,
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .pointerHoverIcon(PointerIcon.Hand)
+                                                .clickable {
+                                                    activeAgentSessionId = sess.id
+                                                    selectedTab = DesktopTab.AGENT_HARNESS
+                                                }
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                            ) {
+                                                if (sess.isRunning) {
+                                                    CircularProgressIndicator(modifier = Modifier.size(10.dp), strokeWidth = 1.6.dp, color = Color(sess.provider.accentHex))
+                                                } else {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(6.dp)
+                                                            .clip(CircleShape)
+                                                            .background(Color(sess.provider.accentHex))
+                                                    )
+                                                }
+                                                Text(
+                                                    sess.title,
+                                                    color = if (isSessSelected) DesktopColors.TextPrimary else DesktopColors.TextSecondary,
+                                                    fontSize = 11.5.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
 
@@ -850,96 +1278,63 @@ fun BuildBoxDesktopApp(
 
                                 LazyColumn(
                                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
-                                    items(repos.take(12), key = { it.fullName }) { repo ->
+                                    items(repos.take(14), key = { it.fullName }) { repo ->
                                         val isCurrent = selectedRepo?.fullName == repo.fullName
-                                        val isExpanded = expandedSidebarRepo == repo.fullName || isCurrent
-                                        Column {
-                                            Surface(
-                                                color = if (isCurrent) DesktopColors.SurfaceVariant.copy(alpha = 0.6f) else Color.Transparent,
-                                                shape = RoundedCornerShape(7.dp),
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(7.dp))
-                                                    .pointerHoverIcon(PointerIcon.Hand)
-                                                    .clickable {
-                                                        selectedRepo = repo
-                                                        config = config.copy(lastRepoFullName = repo.fullName)
-                                                        client.saveConfig(config)
-                                                        expandedSidebarRepo = if (expandedSidebarRepo == repo.fullName) null else repo.fullName
-                                                    }
+                                        Surface(
+                                            color = if (isCurrent) DesktopColors.SurfaceVariant.copy(alpha = 0.72f) else Color.Transparent,
+                                            shape = RoundedCornerShape(9.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(9.dp))
+                                                .pointerHoverIcon(PointerIcon.Hand)
+                                                .clickable {
+                                                    selectedRepo = repo
+                                                    config = config.copy(lastRepoFullName = repo.fullName)
+                                                    client.saveConfig(config)
+                                                    if (selectedTab == DesktopTab.REPOS) selectedTab = DesktopTab.RUNS
+                                                }
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
                                             ) {
                                                 Row(
-                                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    modifier = Modifier.weight(1f)
                                                 ) {
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                                        modifier = Modifier.weight(1f)
-                                                    ) {
-                                                        Icon(
-                                                            if (isExpanded) Icons.Default.FolderOpen else Icons.Default.Folder,
-                                                            null,
-                                                            tint = if (isCurrent) DesktopColors.BrandIndigoLight else DesktopColors.TextSecondary,
-                                                            modifier = Modifier.size(14.dp)
-                                                        )
-                                                        Text(
-                                                            repo.name,
-                                                            color = if (isCurrent) DesktopColors.TextPrimary else DesktopColors.TextSecondary,
-                                                            fontFamily = FontFamily.Monospace,
-                                                            fontSize = 11.5.sp,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                    }
+                                                    Icon(
+                                                        if (isCurrent) Icons.Default.FolderOpen else Icons.Default.Folder,
+                                                        null,
+                                                        tint = if (isCurrent) DesktopColors.BrandIndigoLight else DesktopColors.TextMuted,
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
+                                                    Text(
+                                                        repo.name,
+                                                        color = if (isCurrent) DesktopColors.TextPrimary else DesktopColors.TextSecondary,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                if (isCurrent) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(6.dp)
+                                                            .clip(CircleShape)
+                                                            .background(DesktopColors.BrandIndigoLight)
+                                                    )
+                                                } else {
                                                     Text(
                                                         repo.updatedAt.take(10).takeLast(5),
                                                         color = DesktopColors.TextMuted,
                                                         fontFamily = FontFamily.Monospace,
                                                         fontSize = 10.sp
                                                     )
-                                                }
-                                            }
-                                            if (isExpanded) {
-                                                Column(
-                                                    modifier = Modifier.padding(start = 18.dp, top = 2.dp, bottom = 4.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                                ) {
-                                                    val subLinks = listOf(
-                                                        Triple("مساحة العمل", DesktopTab.HOME, DesktopColors.BrandIndigoLight),
-                                                        Triple("السجلات والبناء", DesktopTab.RUNS, DesktopColors.SuccessGreen),
-                                                        Triple("الإصدارات (Releases)", DesktopTab.RELEASES, DesktopColors.WarningAmber),
-                                                        Triple("المواقع (Pages)", DesktopTab.PAGES, DesktopColors.TextSecondary)
-                                                    )
-                                                    subLinks.forEach { (label, targetTab, dotColor) ->
-                                                        val subActive = isCurrent && selectedTab == targetTab
-                                                        Row(
-                                                            modifier = Modifier
-                                                                .fillMaxWidth()
-                                                                .clip(RoundedCornerShape(6.dp))
-                                                                .background(if (subActive) DesktopColors.SelectedCardBg else Color.Transparent)
-                                                                .pointerHoverIcon(PointerIcon.Hand)
-                                                                .clickable {
-                                                                    selectedRepo = repo
-                                                                    selectedTab = targetTab
-                                                                }
-                                                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.SpaceBetween
-                                                        ) {
-                                                            Text(
-                                                                label,
-                                                                color = if (subActive) DesktopColors.TextPrimary else DesktopColors.TextMuted,
-                                                                fontSize = 11.sp
-                                                            )
-                                                            Box(
-                                                                modifier = Modifier.size(5.dp).clip(CircleShape).background(dotColor.copy(alpha = 0.85f))
-                                                            )
-                                                        }
-                                                    }
                                                 }
                                             }
                                         }
@@ -990,6 +1385,160 @@ fun BuildBoxDesktopApp(
                                 }
                             ) { (tab, layoutMode) ->
                                 when (tab) {
+                                    DesktopTab.AGENT_HARNESS -> AgentHarnessScreen(
+                                        session = activeAgentSession,
+                                        cliStatuses = cliStatuses,
+                                        isDetectingClis = isDetectingClis,
+                                        repos = repos,
+                                        composerText = harnessComposerText,
+                                        onComposerTextChange = { harnessComposerText = it },
+                                        onSendPrompt = ::runAgentPrompt,
+                                        onStopProcess = ::stopActiveCliProcess,
+                                        onResolvePermission = ::resolveActivePermission,
+                                        onNewSession = { createNewAgentSession() },
+                                        onSelectProvider = { prov ->
+                                            updateActiveSession { it.copy(provider = prov, model = "auto", cliSessionId = null) }
+                                        },
+                                        onSelectModel = { model ->
+                                            updateActiveSession { it.copy(model = model) }
+                                        },
+                                        onSelectPermissionMode = { mode ->
+                                            updateActiveSession { it.copy(permissionMode = mode) }
+                                        },
+                                        onToggleContinueSession = {
+                                            updateActiveSession { it.copy(continueSession = !it.continueSession) }
+                                        },
+                                        onPickWorkspaceFolder = { pickFileOrDirectory(selectFolder = true) },
+                                        onPickContextFile = { pickFileOrDirectory(selectFolder = false) },
+                                        onSetWorkspacePath = { path ->
+                                            updateActiveSession { it.copy(workspacePath = path) }
+                                        },
+                                        onSelectLinkedRepo = { repo ->
+                                            updateActiveSession { it.copy(linkedRepoFullName = repo?.fullName.orEmpty()) }
+                                        },
+                                        onPushAndBuildLinkedRepo = {
+                                            val repoObj = repos.firstOrNull { it.fullName == activeAgentSession.linkedRepoFullName }
+                                                ?: selectedRepo
+                                            val wsPath = activeAgentSession.workspacePath
+                                            if (repoObj == null || wsPath.isBlank()) {
+                                                pushToast("اختر مجلد المشروع ومستودع GitHub أولاً.", ToastType.ERROR)
+                                            } else {
+                                                val dir = File(wsPath)
+                                                if (!dir.exists() || !dir.isDirectory) {
+                                                    pushToast("مسار المجلد المحلي غير صالح.", ToastType.ERROR)
+                                                } else {
+                                                    scope.launch {
+                                                        isBusy = true
+                                                        pushToast("جاري رفع تعديلات الوكيل إلى ${repoObj.name}...", ToastType.INFO)
+                                                        client.uploadProjectDirectory(
+                                                            token = config.token,
+                                                            owner = repoObj.owner,
+                                                            repoName = repoObj.name,
+                                                            branch = repoObj.defaultBranch,
+                                                            localDir = dir,
+                                                            isPagesOnly = false,
+                                                            skipCi = false,
+                                                            customCommitMessage = "AI Harness (${activeAgentSession.provider.shortLabel}): ${activeAgentSession.title}",
+                                                            onLog = {}
+                                                        ).onSuccess {
+                                                            selectedRepo = repoObj
+                                                            pushToast("تم الرفع بنجاح وبدء البناء على GitHub!", ToastType.SUCCESS)
+                                                            selectedTab = DesktopTab.RUNS
+                                                        }.onFailure { err ->
+                                                            pushToast(err.message ?: "فشل الرفع", ToastType.ERROR)
+                                                        }
+                                                        isBusy = false
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        onPushAndAutoHeal = {
+                                            val repoObj = repos.firstOrNull { it.fullName == activeAgentSession.linkedRepoFullName }
+                                                ?: selectedRepo
+                                            val wsPath = activeAgentSession.workspacePath
+                                            if (repoObj == null || wsPath.isBlank()) {
+                                                pushToast("اختر مجلد المشروع ومستودع GitHub أولاً.", ToastType.ERROR)
+                                            } else {
+                                                val dir = File(wsPath)
+                                                if (!dir.exists() || !dir.isDirectory) {
+                                                    pushToast("مسار المجلد المحلي غير صالح.", ToastType.ERROR)
+                                                } else {
+                                                    scope.launch {
+                                                        isBusy = true
+                                                        updateActiveSession { s ->
+                                                            s.copy(
+                                                                items = s.items + AgentTimelineItem.SystemNoticeItem(
+                                                                    id = "heal-push-${System.nanoTime()}",
+                                                                    title = "بدء البناء والإصلاح التلقائي (Auto-Heal)",
+                                                                    detail = "جاري رفع التعديلات إلى ${repoObj.fullName} ومراقبة GitHub Actions..."
+                                                                )
+                                                            )
+                                                        }
+                                                        val uploadRes = client.uploadProjectDirectory(
+                                                            token = config.token,
+                                                            owner = repoObj.owner,
+                                                            repoName = repoObj.name,
+                                                            branch = repoObj.defaultBranch,
+                                                            localDir = dir,
+                                                            isPagesOnly = false,
+                                                            skipCi = false,
+                                                            customCommitMessage = "AI Harness Auto-Heal (${activeAgentSession.provider.shortLabel})",
+                                                            onLog = {}
+                                                        )
+                                                        if (uploadRes.isFailure) {
+                                                            pushToast(uploadRes.exceptionOrNull()?.message ?: "فشل الرفع", ToastType.ERROR)
+                                                            isBusy = false
+                                                            return@launch
+                                                        }
+                                                        selectedRepo = repoObj
+                                                        pushToast("تم الرفع! جاري انتظار نتيجة البناء على GitHub...", ToastType.INFO)
+                                                        delay(5000L)
+                                                        var finishedRun: WorkflowRunItem? = null
+                                                        for (attempt in 0 until 36) {
+                                                            val runsRes = client.listWorkflowRuns(config.token, repoObj.owner, repoObj.name)
+                                                            val latest = runsRes.getOrNull()?.firstOrNull()
+                                                            if (latest != null && latest.status.equals("completed", ignoreCase = true)) {
+                                                                finishedRun = latest
+                                                                break
+                                                            }
+                                                            delay(5000L)
+                                                        }
+                                                        isBusy = false
+                                                        val run = finishedRun
+                                                        if (run == null) {
+                                                            pushToast("البناء ما زال قيد التنفيذ — يمكنك متابعته من تبويب السجلات.", ToastType.INFO)
+                                                        } else if (run.conclusion == "success") {
+                                                            pushToast("نجح البناء على GitHub (#${run.runNumber})!", ToastType.SUCCESS)
+                                                            updateActiveSession { s ->
+                                                                s.copy(
+                                                                    items = s.items + AgentTimelineItem.SystemNoticeItem(
+                                                                        id = "heal-ok-${System.nanoTime()}",
+                                                                        title = "نجح البناء #${run.runNumber}",
+                                                                        detail = "اكتمل بناء ${repoObj.fullName} بنجاح بدون أخطاء."
+                                                                    )
+                                                                )
+                                                            }
+                                                        } else {
+                                                            pushToast("فشل البناء #${run.runNumber} — جاري إرسال السجل للوكيل للإصلاح...", ToastType.ERROR)
+                                                            val logRes = client.fetchRunLogText(config.token, repoObj.owner, repoObj.name, run.id)
+                                                            val rawLog = logRes.getOrNull().orEmpty()
+                                                            val analyzed = DesktopLogAnalyzer.analyze(rawLog, repoObj.fullName)
+                                                            runAgentPrompt(analyzed.aiFixPrompt)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        gitChanges = gitChanges,
+                                        onRefreshGitChanges = { refreshGitChanges() },
+                                        onRefreshClis = ::refreshCliStatuses,
+                                        onOpenCliSettings = {
+                                            settingsModalSection = "cli_agents"
+                                            showSettingsModal = true
+                                        },
+                                        onCopyText = ::copyToClipboard
+                                    )
+
                                     DesktopTab.HOME -> {
                                         if (layoutMode == InterfaceLayoutMode.QUICK_WORKSPACE) {
                                             AntigravityQuickWorkspaceScreen(
@@ -1154,7 +1703,20 @@ fun BuildBoxDesktopApp(
                                         downloadsDir = File(config.downloadsDir.ifBlank { client.defaultDownloadsDir().absolutePath }),
                                         onShowToast = ::pushToast,
                                         onCopyText = ::copyToClipboard,
-                                        onOpenUrl = ::openUrlInBrowser
+                                        onOpenUrl = ::openUrlInBrowser,
+                                        onAutoFixWithAgent = { errInfo ->
+                                            val linkedName = selectedRepo?.fullName ?: activeAgentSession.linkedRepoFullName
+                                            if (linkedName.isNotBlank()) {
+                                                updateActiveSession { it.copy(linkedRepoFullName = linkedName) }
+                                            }
+                                            harnessComposerText = errInfo.aiFixPrompt
+                                            selectedTab = DesktopTab.AGENT_HARNESS
+                                            if (activeAgentSession.workspacePath.isNotBlank() && !activeAgentSession.isRunning) {
+                                                runAgentPrompt(errInfo.aiFixPrompt)
+                                            } else {
+                                                pushToast("تم تجهيز برومبت الإصلاح في الوكيل — اختر مجلد المشروع واضغط إرسال.", ToastType.INFO)
+                                            }
+                                        }
                                     )
 
                                     DesktopTab.RELEASES -> ReleasesManagerTab(
@@ -1276,79 +1838,6 @@ fun BuildBoxDesktopApp(
                 }
             }
 
-            // 3. Bottom IDE Status Bar (26dp)
-            HorizontalDivider(color = DesktopColors.Border, thickness = 1.dp)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(26.dp)
-                    .background(DesktopColors.Surface)
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(if (isLoggedIn) DesktopColors.SuccessGreen else DesktopColors.WarningAmber)
-                        )
-                        Text(
-                            text = if (isLoggedIn) "متصل بـ GitHub Actions" else "غير متصل بـ GitHub",
-                            color = DesktopColors.TextSecondary,
-                            fontSize = 11.sp
-                        )
-                    }
-                    if (isLoggedIn) {
-                        selectedRepo?.let { r ->
-                            Text(
-                                text = "branch: ${r.defaultBranch}",
-                                color = DesktopColors.TextSecondary,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp
-                            )
-                        }
-                        Text(
-                            text = "${repos.size} repos synced",
-                            color = DesktopColors.TextSecondary,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp
-                        )
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        "v${BuildDesktopConfig.APP_VERSION}",
-                        color = DesktopColors.TextSecondary,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp
-                    )
-                    Text(
-                        "UTF-8",
-                        color = DesktopColors.TextSecondary,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp
-                    )
-                    Text(
-                        "RTL/AR",
-                        color = DesktopColors.TextSecondary,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp
-                    )
-                }
-            }
         }
 
         // Ctrl+K Command Palette Overlay (Screen 7)
@@ -1485,7 +1974,17 @@ fun BuildBoxDesktopApp(
                 },
                 onPickDownloadsDir = { pickFileOrDirectory(selectFolder = true) },
                 onShowWhatsNew = { showSettingsModal = false; openWhatsNewModal("") },
-                onDismiss = { showSettingsModal = false }
+                onDismiss = {
+                    settingsModalSection = "general"
+                    showSettingsModal = false
+                },
+                cliStatuses = cliStatuses,
+                initialSection = settingsModalSection,
+                onRefreshClis = ::refreshCliStatuses,
+                onCopyText = { txt ->
+                    copyToClipboard(txt)
+                    pushToast("تم النسخ إلى الحافظة", ToastType.SUCCESS)
+                }
             )
         }
 

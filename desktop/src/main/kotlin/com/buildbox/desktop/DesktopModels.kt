@@ -6,29 +6,29 @@ import androidx.compose.ui.graphics.Color
  * Antigravity Ultra-Minimal Dark Palette (BuildBox Desktop Design System)
  */
 object DesktopColors {
-    val Background = Color(0xFF000000)
-    val SidebarBg = Color(0xFF09090C)
-    val Surface = Color(0xFF0F0F13)
-    val SurfaceVariant = Color(0xFF17171D)
-    val ComposerSurface = Color(0xFF121217)
-    val Border = Color(0xFF222229)
-    val BorderSubtle = Color(0xFF1A1A20)
+    val Background = Color(0xFF0A0A0C)
+    val SidebarBg = Color(0xFF0E0E12)
+    val Surface = Color(0xFF131318)
+    val SurfaceVariant = Color(0xFF1C1C24)
+    val ComposerSurface = Color(0xFF15151B)
+    val Border = Color(0x18FFFFFF)
+    val BorderSubtle = Color(0x0DFFFFFF)
 
-    // Antigravity off-white primary CTA & cool blue selection accents
-    val Primary = Color(0xFFF4F4F5)
-    val OnPrimary = Color(0xFF09090B)
-    val BrandIndigo = Color(0xFF2563EB)
+    // Claude / Antigravity crisp off-white CTA & refined blue accents
+    val Primary = Color(0xFFF5F5F7)
+    val OnPrimary = Color(0xFF0A0A0C)
+    val BrandIndigo = Color(0xFF3B82F6)
     val BrandIndigoLight = Color(0xFF60A5FA)
     val BrandTeal = Color(0xFF3B82F6)
     val BrandTealLight = Color(0xFF93C5FD)
 
-    val SelectedCardBg = Color(0xFF0C1628)
-    val SelectedCardBorder = Color(0xFF2563EB)
+    val SelectedCardBg = Color(0xFF0E1729)
+    val SelectedCardBorder = Color(0xFF3B82F6)
     val UpdatePillBlue = Color(0xFF2563EB)
 
-    val TextPrimary = Color(0xFFF4F4F5)
-    val TextSecondary = Color(0xFFA1A1AA)
-    val TextMuted = Color(0xFF71717A)
+    val TextPrimary = Color(0xFFF5F5F7)
+    val TextSecondary = Color(0xFFA0A0AB)
+    val TextMuted = Color(0xFF6C6C78)
 
     val SuccessGreen = Color(0xFF10B981)
     val WarningAmber = Color(0xFFF59E0B)
@@ -42,6 +42,7 @@ object DesktopColors {
 }
 
 enum class DesktopTab(val title: String, val shortcut: String) {
+    AGENT_HARNESS("وكيل الذكاء (Harness)", "A"),
     HOME("مساحة العمل", "1"),
     UPDATE_PROJECT("تحديث مشروع", "2"),
     TEMPLATES("القوالب", "3"),
@@ -209,7 +210,13 @@ data class DesktopConfig(
     val lastSeenVersion: String = "",
     val layoutMode: InterfaceLayoutMode = InterfaceLayoutMode.QUICK_WORKSPACE,
     val autoDownloadArtifacts: Boolean = false,
-    val watchRules: List<WatchRule> = emptyList()
+    val watchRules: List<WatchRule> = emptyList(),
+    val defaultCliProvider: String = "ANTIGRAVITY",
+    val defaultPermissionMode: String = "WORKSPACE_AUTO",
+    val agyExecutablePath: String = "",
+    val codexExecutablePath: String = "",
+    val opencodeExecutablePath: String = "",
+    val defaultAgentModel: String = ""
 )
 
 data class WhatsNewHighlight(

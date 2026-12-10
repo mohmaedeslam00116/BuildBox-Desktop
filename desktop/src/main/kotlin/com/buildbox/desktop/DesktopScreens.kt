@@ -1214,7 +1214,8 @@ fun RunsAndLogsTab(
     downloadsDir: File,
     onShowToast: (String, ToastType) -> Unit,
     onCopyText: (String) -> Unit,
-    onOpenUrl: (String) -> Unit
+    onOpenUrl: (String) -> Unit,
+    onAutoFixWithAgent: ((BuildErrorAnalysis) -> Unit)? = null
 ) {
     val scope = rememberCoroutineScope()
     var runs by remember { mutableStateOf<List<WorkflowRunItem>>(emptyList()) }
@@ -1531,15 +1532,24 @@ fun RunsAndLogsTab(
                                         }
                                     }
                                     Text(errInfo.summaryArabic, color = DesktopColors.TextPrimary, fontSize = 12.5.sp)
-                                    AnimatedGradientButton(
-                                        text = "نسخ برومبت الإصلاح للذكاء الاصطناعي",
-                                        icon = Icons.Default.ContentCopy,
-                                        height = 34.dp,
-                                        onClick = {
-                                            onCopyText(errInfo.aiFixPrompt)
-                                            onShowToast("تم نسخ برومبت الإصلاح إلى الحافظة!", ToastType.SUCCESS)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        if (onAutoFixWithAgent != null) {
+                                            AnimatedGradientButton(
+                                                text = "إصلاح تلقائي بالوكيل (AI Harness)",
+                                                icon = Icons.Default.AutoAwesome,
+                                                height = 34.dp,
+                                                onClick = { onAutoFixWithAgent(errInfo) }
+                                            )
                                         }
-                                    )
+                                        DesktopOutlinedButton(
+                                            text = "نسخ برومبت الإصلاح",
+                                            icon = Icons.Default.ContentCopy,
+                                            onClick = {
+                                                onCopyText(errInfo.aiFixPrompt)
+                                                onShowToast("تم نسخ برومبت الإصلاح إلى الحافظة!", ToastType.SUCCESS)
+                                            }
+                                        )
+                                    }
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()

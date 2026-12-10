@@ -41,7 +41,7 @@ import java.io.File
 import java.util.Base64
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 1. Antigravity Quick Workspace + Floating Bottom Command Composer
+// 1. Antigravity / Claude-Style Quick Workspace + Unified Floating Composer
 // ─────────────────────────────────────────────────────────────────────────────
 @Composable
 fun AntigravityQuickWorkspaceScreen(
@@ -76,8 +76,10 @@ fun AntigravityQuickWorkspaceScreen(
     var uploadDone by remember { mutableStateOf(false) }
     var inspection by remember { mutableStateOf<ProjectInspection?>(null) }
 
+    var showAttachMenu by remember { mutableStateOf(false) }
     var showRepoMenu by remember { mutableStateOf(false) }
     var showTargetMenu by remember { mutableStateOf(false) }
+    var showOptionsMenu by remember { mutableStateOf(false) }
 
     LaunchedEffect(externalPath) {
         if (!externalPath.isNullOrBlank()) {
@@ -114,55 +116,46 @@ fun AntigravityQuickWorkspaceScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 28.dp, vertical = 20.dp),
+                .padding(horizontal = 36.dp, vertical = 28.dp),
             verticalArrangement = Arrangement.SpaceBetween,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Center Hero OR Active Console
+            // Center Calm Hero OR Active Build Console
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .widthIn(max = 820.dp),
+                    .widthIn(max = 760.dp),
                 contentAlignment = Alignment.Center
             ) {
                 if (uploadLogs.isEmpty()) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                        modifier = Modifier.widthIn(max = 620.dp)
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier.widthIn(max = 580.dp)
                     ) {
-                        Surface(
-                            color = DesktopColors.Surface,
-                            shape = RoundedCornerShape(16.dp),
-                            border = BorderStroke(1.dp, DesktopColors.Border),
-                            modifier = Modifier.size(56.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                BuildBoxLogoTile(size = 36.dp, cornerRadius = 10.dp)
-                            }
-                        }
+                        BuildBoxLogoTile(size = 44.dp, cornerRadius = 12.dp)
 
-                        val greetingName = profile?.let { "\u200E@${it.login}" } ?: "المطور"
+                        val greetingName = profile?.let { "\u200E@${it.login}" } ?: ""
                         Text(
-                            text = "مرحباً $greetingName — ماذا سنبني اليوم؟",
+                            text = if (greetingName.isNotBlank()) "أهلاً $greetingName، ماذا نبني اليوم؟" else "ماذا نبني اليوم؟",
                             color = DesktopColors.TextPrimary,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontSize = 27.sp,
+                            fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = "اسحب مجلد المشروع أو ملف ZIP إلى هنا، أو اختر القالب والهدف من شريط الأوامر بالأسفل.",
+                            text = "اسحب مجلد المشروع أو ملف ZIP، أو ابدأ من قالب جاهز لبناء تطبيقك سحابياً.",
                             color = DesktopColors.TextSecondary,
-                            fontSize = 13.sp
+                            fontSize = 13.5.sp
                         )
 
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.padding(top = 6.dp)
+                            modifier = Modifier.padding(top = 8.dp)
                         ) {
                             QuickHeroPill(
                                 icon = Icons.Default.FolderOpen,
-                                label = "اختيار مجلد",
+                                label = "مجلد مشروع",
                                 onClick = {
                                     onPickFolder()?.let {
                                         selectedPath = it.absolutePath
@@ -172,7 +165,7 @@ fun AntigravityQuickWorkspaceScreen(
                             )
                             QuickHeroPill(
                                 icon = Icons.Default.FolderZip,
-                                label = "اختيار ZIP",
+                                label = "ملف ZIP",
                                 onClick = {
                                     onPickFile()?.let {
                                         selectedPath = it.absolutePath
@@ -185,48 +178,44 @@ fun AntigravityQuickWorkspaceScreen(
                                 label = "قالب جاهز",
                                 onClick = { onOpenTab(DesktopTab.TEMPLATES) }
                             )
-                            QuickHeroPill(
-                                icon = Icons.Default.Visibility,
-                                label = "مراقبة مجلد",
-                                onClick = { onOpenTab(DesktopTab.AUTOMATIONS) }
-                            )
                         }
 
-                        inspection?.let { info ->
-                            Surface(
-                                color = DesktopColors.SelectedCardBg,
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, DesktopColors.SelectedCardBorder.copy(alpha = 0.6f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                        AnimatedVisibility(visible = inspection != null) {
+                            inspection?.let { info ->
+                                Surface(
+                                    color = DesktopColors.SelectedCardBg,
+                                    shape = RoundedCornerShape(999.dp),
+                                    border = BorderStroke(1.dp, DesktopColors.SelectedCardBorder.copy(alpha = 0.55f))
                                 ) {
-                                    Icon(Icons.Default.Verified, null, tint = DesktopColors.BrandIndigoLight, modifier = Modifier.size(16.dp))
-                                    Text(
-                                        text = "${info.detectedFramework} • ${info.fileCount} ملف • الهدف المقترح: ${info.suggestedOutputType.label}",
-                                        color = DesktopColors.TextPrimary,
-                                        fontSize = 12.sp
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Default.Verified, null, tint = DesktopColors.BrandIndigoLight, modifier = Modifier.size(14.dp))
+                                        Text(
+                                            text = "${info.detectedFramework} • ${info.fileCount} ملف • ${info.suggestedOutputType.label}",
+                                            color = DesktopColors.TextPrimary,
+                                            fontSize = 12.sp
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 } else {
-                    // Live Build & Upload Console Card
                     Surface(
                         color = DesktopColors.Surface,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(16.dp),
                         border = BorderStroke(1.dp, DesktopColors.Border),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .widthIn(max = 780.dp)
+                            .widthIn(max = 740.dp)
                             .heightIn(min = 240.dp, max = 380.dp)
                     ) {
                         Column(
-                            modifier = Modifier.fillMaxSize().padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            modifier = Modifier.fillMaxSize().padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -239,20 +228,20 @@ fun AntigravityQuickWorkspaceScreen(
                                         if (isUploading) "جاري الرفع والتشغيل..." else "سجل العملية",
                                         color = DesktopColors.TextPrimary,
                                         fontWeight = FontWeight.SemiBold,
-                                        fontSize = 13.sp
+                                        fontSize = 13.5.sp
                                     )
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (uploadDone) {
                                         DesktopOutlinedButton(
-                                            text = "عرض السجلات والبناء",
+                                            text = "السجلات والبناء",
                                             icon = Icons.Default.Terminal,
                                             onClick = { onOpenTab(DesktopTab.RUNS) }
                                         )
                                     }
                                     if (!isUploading) {
                                         DesktopOutlinedButton(
-                                            text = "مسح",
+                                            text = "إغلاق",
                                             icon = Icons.Default.Close,
                                             onClick = { uploadLogs = emptyList(); uploadDone = false }
                                         )
@@ -268,14 +257,14 @@ fun AntigravityQuickWorkspaceScreen(
                             }
                             Surface(
                                 color = DesktopColors.Background,
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 border = BorderStroke(1.dp, DesktopColors.BorderSubtle),
                                 modifier = Modifier.weight(1f).fillMaxWidth()
                             ) {
                                 LazyColumn(
                                     state = logScroll,
-                                    modifier = Modifier.fillMaxSize().padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    modifier = Modifier.fillMaxSize().padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     items(uploadLogs) { line ->
                                         Text(line, color = DesktopColors.TextSecondary, fontFamily = FontFamily.Monospace, fontSize = 11.5.sp)
@@ -287,176 +276,213 @@ fun AntigravityQuickWorkspaceScreen(
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(16.dp))
 
-            // Antigravity Floating Bottom Command Composer
+            // Unified Claude / Antigravity Floating Bottom Composer (20dp radius)
             Surface(
                 color = DesktopColors.ComposerSurface,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(20.dp),
                 border = BorderStroke(1.dp, DesktopColors.Border),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 780.dp)
+                    .widthIn(max = 740.dp)
             ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Context Chips Row (This Computer | Repo | Branch | Target)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ComposerContextChip(
-                            icon = Icons.Default.Laptop,
-                            label = selectedFile?.name ?: "هذا الجهاز (اختر مجلد/ZIP)",
-                            active = selectedFile != null,
-                            onClick = {
-                                onPickFolder()?.let {
-                                    selectedPath = it.absolutePath
-                                    if (targetRepoName.isBlank()) targetRepoName = sanitizeRepoName(it.name)
-                                }
-                            }
-                        )
-
-                        Box {
-                            ComposerContextChip(
-                                icon = Icons.Default.Folder,
-                                label = cleanRepo.ifBlank { "اختر المستودع" },
-                                active = cleanRepo.isNotBlank(),
-                                onClick = { showRepoMenu = true }
-                            )
-                            DropdownMenu(
-                                expanded = showRepoMenu,
-                                onDismissRequest = { showRepoMenu = false },
-                                modifier = Modifier.background(DesktopColors.SurfaceVariant).widthIn(min = 240.dp, max = 320.dp)
+                    // Selected Source Pill (if attached)
+                    if (selectedFile != null) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                color = DesktopColors.SurfaceVariant,
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, DesktopColors.Border)
                             ) {
-                                Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    DesktopTextField(
-                                        value = targetRepoName,
-                                        onValueChange = { targetRepoName = it },
-                                        label = "اسم مستودع جديد أو حالي",
-                                        monospace = true
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        if (selectedFile.isDirectory) Icons.Default.Folder else Icons.Default.FolderZip,
+                                        null,
+                                        tint = DesktopColors.BrandIndigoLight,
+                                        modifier = Modifier.size(13.dp)
                                     )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        FilterChip(
-                                            selected = isPrivate,
-                                            onClick = { isPrivate = true },
-                                            label = { Text("خاص", fontSize = 11.sp) }
-                                        )
-                                        FilterChip(
-                                            selected = !isPrivate,
-                                            onClick = { isPrivate = false },
-                                            label = { Text("عام", fontSize = 11.sp) }
-                                        )
-                                    }
-                                    HorizontalDivider(color = DesktopColors.Border)
-                                }
-                                repos.take(10).forEach { r ->
-                                    DropdownMenuItem(
-                                        text = { Text(r.name, color = DesktopColors.TextPrimary, fontFamily = FontFamily.Monospace, fontSize = 12.sp) },
-                                        onClick = {
-                                            targetRepoName = r.name
-                                            targetBranch = r.defaultBranch
-                                            onRepoCreatedOrSelected(r)
-                                            showRepoMenu = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        ComposerContextChip(
-                            icon = Icons.Default.CallSplit,
-                            label = targetBranch.ifBlank { "main" },
-                            active = true,
-                            onClick = {
-                                targetBranch = if (targetBranch == "main") "master" else "main"
-                            }
-                        )
-
-                        Box {
-                            ComposerContextChip(
-                                icon = Icons.Default.Build,
-                                label = outputType.label,
-                                active = !skipCi,
-                                onClick = { showTargetMenu = true }
-                            )
-                            DropdownMenu(
-                                expanded = showTargetMenu,
-                                onDismissRequest = { showTargetMenu = false },
-                                modifier = Modifier.background(DesktopColors.SurfaceVariant)
-                            ) {
-                                BuildOutputType.entries.forEach { t ->
-                                    DropdownMenuItem(
-                                        text = { Text("${t.label} — ${t.subtitle}", color = DesktopColors.TextPrimary, fontSize = 12.sp) },
-                                        onClick = { outputType = t; showTargetMenu = false }
+                                    Text(selectedFile.name, color = DesktopColors.TextPrimary, fontFamily = FontFamily.Monospace, fontSize = 11.5.sp)
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "إزالة",
+                                        tint = DesktopColors.TextMuted,
+                                        modifier = Modifier.size(13.dp).pointerHoverIcon(PointerIcon.Hand).clickable { selectedPath = "" }
                                     )
                                 }
                             }
                         }
                     }
 
-                    // Input field for Commit Message / Release Notes
+                    // Clean Borderless Text Input
                     BasicTextField(
                         value = composerNote,
                         onValueChange = { composerNote = it },
-                        textStyle = TextStyle(color = DesktopColors.TextPrimary, fontSize = 13.5.sp),
+                        textStyle = TextStyle(color = DesktopColors.TextPrimary, fontSize = 14.sp),
                         cursorBrush = SolidColor(DesktopColors.BrandIndigoLight),
                         maxLines = 3,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp, horizontal = 4.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp),
                         decorationBox = { inner ->
                             if (composerNote.isEmpty()) {
                                 Text(
-                                    if (enableReleases) "اكتب ملاحظات الإصدار (Release Notes) التي ستنشر على GitHub Releases..."
-                                    else "أضف رسالة التحديث (Commit Message) أو اتركها فارغة للرفع المباشر...",
+                                    if (enableReleases) "اكتب ملاحظات الإصدار (Release Notes)..."
+                                    else "أضف رسالة التحديث أو اتركها فارغة للرفع والبناء مباشرة...",
                                     color = DesktopColors.TextMuted,
-                                    fontSize = 13.sp
+                                    fontSize = 13.5.sp
                                 )
                             }
                             inner()
                         }
                     )
 
-                    // Bottom Action Pills + White Submit Button
+                    // Single Clean Bottom Toolbar Row
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            ComposerTogglePill(
-                                icon = Icons.Default.AttachFile,
-                                label = "ملف ZIP",
-                                selected = false,
-                                onClick = {
-                                    onPickFile()?.let {
-                                        selectedPath = it.absolutePath
-                                        if (targetRepoName.isBlank()) targetRepoName = sanitizeRepoName(it.nameWithoutExtension)
+                            // + Attach Folder or ZIP
+                            Box {
+                                Surface(
+                                    color = DesktopColors.SurfaceVariant.copy(alpha = 0.7f),
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .pointerHoverIcon(PointerIcon.Hand)
+                                        .clickable { showAttachMenu = true }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Default.Add, contentDescription = "إرفاق", tint = DesktopColors.TextPrimary, modifier = Modifier.size(16.dp))
                                     }
                                 }
-                            )
-                            ComposerTogglePill(
-                                icon = Icons.Default.FastForward,
-                                label = "skip ci",
-                                selected = skipCi,
-                                onClick = { skipCi = !skipCi }
-                            )
-                            ComposerTogglePill(
-                                icon = Icons.Default.NewReleases,
-                                label = "Releases",
-                                selected = enableReleases,
-                                onClick = { enableReleases = !enableReleases }
-                            )
-                            ComposerTogglePill(
-                                icon = Icons.Default.TrendingUp,
-                                label = "رفع الإصدار",
-                                selected = autoBumpVersion,
-                                onClick = { autoBumpVersion = !autoBumpVersion }
-                            )
+                                DropdownMenu(expanded = showAttachMenu, onDismissRequest = { showAttachMenu = false }, modifier = Modifier.background(DesktopColors.SurfaceVariant)) {
+                                    DropdownMenuItem(
+                                        text = { Text("اختيار مجلد مشروع", color = DesktopColors.TextPrimary, fontSize = 12.5.sp) },
+                                        leadingIcon = { Icon(Icons.Default.FolderOpen, null, tint = DesktopColors.BrandIndigoLight, modifier = Modifier.size(16.dp)) },
+                                        onClick = {
+                                            showAttachMenu = false
+                                            onPickFolder()?.let {
+                                                selectedPath = it.absolutePath
+                                                if (targetRepoName.isBlank()) targetRepoName = sanitizeRepoName(it.name)
+                                            }
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("اختيار ملف ZIP", color = DesktopColors.TextPrimary, fontSize = 12.5.sp) },
+                                        leadingIcon = { Icon(Icons.Default.FolderZip, null, tint = DesktopColors.BrandIndigoLight, modifier = Modifier.size(16.dp)) },
+                                        onClick = {
+                                            showAttachMenu = false
+                                            onPickFile()?.let {
+                                                selectedPath = it.absolutePath
+                                                if (targetRepoName.isBlank()) targetRepoName = sanitizeRepoName(it.nameWithoutExtension)
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+
+                            // Repo selector pill
+                            Box {
+                                ComposerContextChip(
+                                    icon = Icons.Default.Folder,
+                                    label = cleanRepo.ifBlank { "المستودع" },
+                                    active = cleanRepo.isNotBlank(),
+                                    onClick = { showRepoMenu = true }
+                                )
+                                DropdownMenu(
+                                    expanded = showRepoMenu,
+                                    onDismissRequest = { showRepoMenu = false },
+                                    modifier = Modifier.background(DesktopColors.SurfaceVariant).widthIn(min = 240.dp, max = 320.dp)
+                                ) {
+                                    Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        DesktopTextField(
+                                            value = targetRepoName,
+                                            onValueChange = { targetRepoName = it },
+                                            label = "اسم مستودع جديد أو حالي",
+                                            monospace = true
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            FilterChip(selected = isPrivate, onClick = { isPrivate = true }, label = { Text("خاص", fontSize = 11.sp) })
+                                            FilterChip(selected = !isPrivate, onClick = { isPrivate = false }, label = { Text("عام", fontSize = 11.sp) })
+                                        }
+                                        HorizontalDivider(color = DesktopColors.Border)
+                                    }
+                                    repos.take(10).forEach { r ->
+                                        DropdownMenuItem(
+                                            text = { Text(r.name, color = DesktopColors.TextPrimary, fontFamily = FontFamily.Monospace, fontSize = 12.sp) },
+                                            onClick = {
+                                                targetRepoName = r.name
+                                                targetBranch = r.defaultBranch
+                                                onRepoCreatedOrSelected(r)
+                                                showRepoMenu = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Target selector pill
+                            Box {
+                                ComposerContextChip(
+                                    icon = Icons.Default.Build,
+                                    label = if (skipCi) "رفع الكود فقط" else outputType.label,
+                                    active = true,
+                                    onClick = { showTargetMenu = true }
+                                )
+                                DropdownMenu(expanded = showTargetMenu, onDismissRequest = { showTargetMenu = false }, modifier = Modifier.background(DesktopColors.SurfaceVariant)) {
+                                    BuildOutputType.entries.forEach { t ->
+                                        DropdownMenuItem(
+                                            text = { Text("${t.label} — ${t.subtitle}", color = DesktopColors.TextPrimary, fontSize = 12.sp) },
+                                            onClick = { outputType = t; skipCi = false; showTargetMenu = false }
+                                        )
+                                    }
+                                    HorizontalDivider(color = DesktopColors.Border)
+                                    DropdownMenuItem(
+                                        text = { Text("رفع الكود فقط ([skip ci])", color = DesktopColors.TextSecondary, fontSize = 12.sp) },
+                                        onClick = { skipCi = true; showTargetMenu = false }
+                                    )
+                                }
+                            }
+
+                            // Options dropdown pill (Releases, Auto-bump, Branch)
+                            Box {
+                                ComposerTogglePill(
+                                    icon = Icons.Default.Tune,
+                                    label = if (enableReleases) "Releases" else "خيارات",
+                                    selected = enableReleases || autoBumpVersion,
+                                    onClick = { showOptionsMenu = true }
+                                )
+                                DropdownMenu(expanded = showOptionsMenu, onDismissRequest = { showOptionsMenu = false }, modifier = Modifier.background(DesktopColors.SurfaceVariant)) {
+                                    DropdownMenuItem(
+                                        text = { Text("${if (enableReleases) "✓ " else ""}نشر على GitHub Releases", color = DesktopColors.TextPrimary, fontSize = 12.sp) },
+                                        onClick = { enableReleases = !enableReleases }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("${if (autoBumpVersion) "✓ " else ""}رفع رقم الإصدار تلقائياً", color = DesktopColors.TextPrimary, fontSize = 12.sp) },
+                                        onClick = { autoBumpVersion = !autoBumpVersion }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("الفرع: $targetBranch (تبديل)", color = DesktopColors.TextSecondary, fontSize = 12.sp) },
+                                        onClick = { targetBranch = if (targetBranch == "main") "master" else "main" }
+                                    )
+                                }
+                            }
                         }
 
+                        // Crisp White Circular Submit Button
                         val canSubmit = !isUploading && selectedFile != null && cleanRepo.isNotBlank()
                         Surface(
                             color = if (canSubmit) DesktopColors.Primary else DesktopColors.SurfaceVariant,
@@ -515,11 +541,7 @@ fun AntigravityQuickWorkspaceScreen(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 if (isUploading) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
-                                        strokeWidth = 2.dp,
-                                        color = DesktopColors.OnPrimary
-                                    )
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = DesktopColors.OnPrimary)
                                 } else {
                                     Icon(
                                         Icons.Default.ArrowUpward,
@@ -553,12 +575,12 @@ private fun QuickHeroPill(
             .clickable(onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(icon, null, tint = DesktopColors.BrandIndigoLight, modifier = Modifier.size(14.dp))
-            Text(label, color = DesktopColors.TextPrimary, fontSize = 12.sp)
+            Text(label, color = DesktopColors.TextPrimary, fontSize = 12.5.sp)
         }
     }
 }
@@ -571,21 +593,20 @@ private fun ComposerContextChip(
     onClick: () -> Unit
 ) {
     Surface(
-        color = if (active) DesktopColors.SurfaceVariant else Color.Transparent,
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, if (active) DesktopColors.Border else DesktopColors.BorderSubtle),
+        color = if (active) DesktopColors.SurfaceVariant.copy(alpha = 0.65f) else Color.Transparent,
+        shape = RoundedCornerShape(999.dp),
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(999.dp))
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(icon, null, tint = if (active) DesktopColors.BrandIndigoLight else DesktopColors.TextMuted, modifier = Modifier.size(13.dp))
-            Text(label, color = DesktopColors.TextPrimary, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, color = DesktopColors.TextPrimary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Icon(Icons.Default.KeyboardArrowDown, null, tint = DesktopColors.TextMuted, modifier = Modifier.size(13.dp))
         }
     }
@@ -601,24 +622,23 @@ private fun ComposerTogglePill(
     Surface(
         color = if (selected) DesktopColors.SelectedCardBg else Color.Transparent,
         shape = RoundedCornerShape(999.dp),
-        border = BorderStroke(1.dp, if (selected) DesktopColors.SelectedCardBorder else DesktopColors.BorderSubtle),
+        border = if (selected) BorderStroke(1.dp, DesktopColors.SelectedCardBorder) else null,
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(icon, null, tint = if (selected) DesktopColors.BrandIndigoLight else DesktopColors.TextSecondary, modifier = Modifier.size(13.dp))
-            Text(label, color = if (selected) DesktopColors.TextPrimary else DesktopColors.TextSecondary, fontSize = 11.5.sp)
+            Text(label, color = if (selected) DesktopColors.TextPrimary else DesktopColors.TextSecondary, fontSize = 12.sp)
         }
     }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
 // 2. Starter Templates Tab
 // ─────────────────────────────────────────────────────────────────────────────
 @Composable
@@ -1374,19 +1394,29 @@ fun AntigravitySettingsModal(
     onLogout: () -> Unit,
     onPickDownloadsDir: () -> File?,
     onShowWhatsNew: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    cliStatuses: Map<CliProvider, CliStatus> = emptyMap(),
+    initialSection: String = "general",
+    onRefreshClis: () -> Unit = {},
+    onCopyText: (String) -> Unit = {}
 ) {
     var search by remember { mutableStateOf("") }
-    var section by remember { mutableStateOf("general") }
+    var section by remember(initialSection) { mutableStateOf(initialSection) }
     var tokenInput by remember(config.token) { mutableStateOf(config.token) }
     var clientIdInput by remember(config.oauthClientId) { mutableStateOf(config.oauthClientId) }
     var downloadsPath by remember(config.downloadsDir) { mutableStateOf(config.downloadsDir) }
     var layoutMode by remember(config.layoutMode) { mutableStateOf(config.layoutMode) }
     var autoDownload by remember(config.autoDownloadArtifacts) { mutableStateOf(config.autoDownloadArtifacts) }
+    var defaultCli by remember(config.defaultCliProvider) { mutableStateOf(CliProvider.fromIdOrName(config.defaultCliProvider)) }
+    var defaultPerm by remember(config.defaultPermissionMode) { mutableStateOf(HarnessPermissionMode.fromName(config.defaultPermissionMode)) }
+    var agyPath by remember(config.agyExecutablePath) { mutableStateOf(config.agyExecutablePath) }
+    var codexPath by remember(config.codexExecutablePath) { mutableStateOf(config.codexExecutablePath) }
+    var opencodePath by remember(config.opencodeExecutablePath) { mutableStateOf(config.opencodeExecutablePath) }
     var showToken by remember { mutableStateOf(false) }
 
     val navItems = listOf(
         Triple("general", "عام والتخطيط", Icons.Default.Tune),
+        Triple("cli_agents", "وكلاء CLI (Harness)", Icons.Default.Terminal),
         Triple("account", "الحساب و GitHub", Icons.Default.AccountCircle),
         Triple("paths", "مسارات البناء والتنزيل", Icons.Default.Folder),
         Triple("updates", "التحديثات التلقائية", Icons.Default.SystemUpdateAlt),
@@ -1496,7 +1526,12 @@ fun AntigravitySettingsModal(
                                             oauthClientId = clientIdInput.trim(),
                                             downloadsDir = downloadsPath.trim(),
                                             layoutMode = layoutMode,
-                                            autoDownloadArtifacts = autoDownload
+                                            autoDownloadArtifacts = autoDownload,
+                                            defaultCliProvider = defaultCli.name,
+                                            defaultPermissionMode = defaultPerm.name,
+                                            agyExecutablePath = agyPath.trim(),
+                                            codexExecutablePath = codexPath.trim(),
+                                            opencodeExecutablePath = opencodePath.trim()
                                         )
                                     )
                                     onDismiss()
@@ -1552,6 +1587,125 @@ fun AntigravitySettingsModal(
                                             selected = autoDownload,
                                             onSelect = { autoDownload = it }
                                         )
+                                    }
+                                }
+                            }
+                            "cli_agents" -> {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text("أدوات الوكيل المحلي (Native CLI Harness)", color = DesktopColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                        Text("فحص وإعداد Antigravity CLI و Codex CLI و OpenCode CLI على ويندوز.", color = DesktopColors.TextSecondary, fontSize = 11.5.sp)
+                                    }
+                                    DesktopOutlinedButton(
+                                        text = "فحص التثبيت الآن",
+                                        icon = Icons.Default.Refresh,
+                                        onClick = onRefreshClis
+                                    )
+                                }
+
+                                Text("الوكيل الافتراضي", color = DesktopColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    CliProvider.entries.forEach { prov ->
+                                        val selected = defaultCli == prov
+                                        AnimatedBuildBoxCard(
+                                            selected = selected,
+                                            modifier = Modifier.weight(1f),
+                                            onClick = { defaultCli = prov }
+                                        ) {
+                                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                val st = cliStatuses[prov]
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(7.dp)
+                                                            .clip(CircleShape)
+                                                            .background(if (st?.isInstalled == true) DesktopColors.SuccessGreen else DesktopColors.ErrorRed)
+                                                    )
+                                                    Text(prov.shortLabel, color = DesktopColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                                                }
+                                                Text(
+                                                    if (st?.isInstalled == true) st.version else "غير مثبّت",
+                                                    color = DesktopColors.TextSecondary,
+                                                    fontSize = 10.5.sp,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Text("مستوى الصلاحيات الافتراضي", color = DesktopColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    HarnessPermissionMode.entries.forEach { mode ->
+                                        AnimatedBuildBoxCard(
+                                            selected = defaultPerm == mode,
+                                            modifier = Modifier.weight(1f),
+                                            onClick = { defaultPerm = mode }
+                                        ) {
+                                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                Text(mode.title, color = DesktopColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp)
+                                                Text(mode.subtitle, color = DesktopColors.TextSecondary, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        }
+                                    }
+                                }
+
+                                CliProvider.entries.forEach { prov ->
+                                    val st = cliStatuses[prov]
+                                    val pathVal = when (prov) {
+                                        CliProvider.ANTIGRAVITY -> agyPath
+                                        CliProvider.CODEX -> codexPath
+                                        CliProvider.OPENCODE -> opencodePath
+                                    }
+                                    AnimatedBuildBoxCard(modifier = Modifier.fillMaxWidth()) {
+                                        Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text("${prov.displayName} (${prov.binaryName})", color = DesktopColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                                                DesktopOutlinedButton(
+                                                    text = "نسخ أمر التثبيت",
+                                                    icon = Icons.Default.ContentCopy,
+                                                    onClick = { onCopyText(prov.installCommand) }
+                                                )
+                                            }
+                                            if (!st?.resolvedPath.isNullOrBlank()) {
+                                                Text(
+                                                    "المسار المكتشف: ‎${st?.resolvedPath}",
+                                                    color = DesktopColors.SuccessGreen,
+                                                    fontSize = 10.5.sp,
+                                                    fontFamily = FontFamily.Monospace
+                                                )
+                                            } else {
+                                                Text(
+                                                    "أمر التثبيت: ‎${prov.installCommand}",
+                                                    color = DesktopColors.TextMuted,
+                                                    fontSize = 10.5.sp,
+                                                    fontFamily = FontFamily.Monospace
+                                                )
+                                            }
+                                            DesktopTextField(
+                                                value = pathVal,
+                                                onValueChange = { next ->
+                                                    when (prov) {
+                                                        CliProvider.ANTIGRAVITY -> agyPath = next
+                                                        CliProvider.CODEX -> codexPath = next
+                                                        CliProvider.OPENCODE -> opencodePath = next
+                                                    }
+                                                },
+                                                label = "مسار مخصص (اختياري، اتركه فارغاً للاكتشاف التلقائي)",
+                                                monospace = true,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
                                     }
                                 }
                             }

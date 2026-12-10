@@ -67,7 +67,13 @@ class GitHubDesktopClient {
                     lastSeenVersion = obj.optString("lastSeenVersion", ""),
                     layoutMode = layoutMode,
                     autoDownloadArtifacts = obj.optBoolean("autoDownloadArtifacts", false),
-                    watchRules = watchRules
+                    watchRules = watchRules,
+                    defaultCliProvider = obj.optString("defaultCliProvider", "ANTIGRAVITY"),
+                    defaultPermissionMode = obj.optString("defaultPermissionMode", "WORKSPACE_AUTO"),
+                    agyExecutablePath = obj.optString("agyExecutablePath", ""),
+                    codexExecutablePath = obj.optString("codexExecutablePath", ""),
+                    opencodeExecutablePath = obj.optString("opencodeExecutablePath", ""),
+                    defaultAgentModel = obj.optString("defaultAgentModel", "")
                 )
             }
         } catch (_: Exception) {
@@ -100,6 +106,12 @@ class GitHubDesktopClient {
             put("layoutMode", config.layoutMode.name)
             put("autoDownloadArtifacts", config.autoDownloadArtifacts)
             put("watchRules", rulesArr)
+            put("defaultCliProvider", config.defaultCliProvider)
+            put("defaultPermissionMode", config.defaultPermissionMode)
+            put("agyExecutablePath", config.agyExecutablePath)
+            put("codexExecutablePath", config.codexExecutablePath)
+            put("opencodeExecutablePath", config.opencodeExecutablePath)
+            put("defaultAgentModel", config.defaultAgentModel)
         }
         configFile.writeText(obj.toString(2), Charsets.UTF_8)
     }

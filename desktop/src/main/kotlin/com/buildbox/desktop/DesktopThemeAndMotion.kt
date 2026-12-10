@@ -122,10 +122,10 @@ fun AnimatedGradientButton(
     Box(
         modifier = modifier
             .height(height)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(bgColor)
             .then(
-                if (!enabled) Modifier.border(1.dp, DesktopColors.Border, RoundedCornerShape(6.dp))
+                if (!enabled) Modifier.border(1.dp, DesktopColors.Border, RoundedCornerShape(10.dp))
                 else Modifier
             )
             .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
@@ -162,7 +162,7 @@ fun AnimatedGradientButton(
 @Composable
 fun AnimatedBuildBoxCard(
     selected: Boolean = false,
-    cornerRadius: Dp = 10.dp,
+    cornerRadius: Dp = 12.dp,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
@@ -266,7 +266,7 @@ fun SkeletonListPlaceholder(count: Int = 4) {
         repeat(count) {
             Surface(
                 color = DesktopColors.Surface,
-                shape = RoundedCornerShape(6.dp),
+                shape = RoundedCornerShape(10.dp),
                 border = BorderStroke(1.dp, DesktopColors.Border),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -317,7 +317,7 @@ fun ToastHostOverlay(
 
             Surface(
                 color = DesktopColors.Surface,
-                shape = RoundedCornerShape(6.dp),
+                shape = RoundedCornerShape(10.dp),
                 border = BorderStroke(1.dp, DesktopColors.Border),
                 shadowElevation = 12.dp
             ) {
@@ -491,7 +491,7 @@ fun DesktopToolbarHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(40.dp)
+            .height(48.dp)
             .background(DesktopColors.Surface.copy(alpha = 0.65f))
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
