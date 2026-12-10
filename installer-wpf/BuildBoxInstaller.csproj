@@ -19,4 +19,7 @@
   <ItemGroup>
     <EmbeddedResource Include="BuildBoxPayload.zip" LogicalName="BuildBoxPayload.zip" Condition="Exists('BuildBoxPayload.zip')" />
   </ItemGroup>
+  <Target Name="VerifyBuildBoxPayload" BeforeTargets="BeforeBuild" Condition="'$(Configuration)' == 'Release' And !Exists('BuildBoxPayload.zip')">
+    <Error Text="BuildBoxPayload.zip was not found in installer-wpf/. Refusing to build an empty installer." />
+  </Target>
 </Project>

@@ -97,11 +97,26 @@ namespace BuildBoxInstaller
             }
         }
 
+        private static Stream? GetPayloadStream()
+        {
+            var asm = Assembly.GetExecutingAssembly();
+            var direct = asm.GetManifestResourceStream("BuildBoxPayload.zip");
+            if (direct != null) return direct;
+            foreach (var name in asm.GetManifestResourceNames())
+            {
+                if (name.EndsWith("BuildBoxPayload.zip", StringComparison.OrdinalIgnoreCase))
+                {
+                    return asm.GetManifestResourceStream(name);
+                }
+            }
+            return null;
+        }
+
         private static long ComputePayloadUncompressedSize()
         {
             try
             {
-                using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("BuildBoxPayload.zip");
+                using var stream = GetPayloadStream();
                 if (stream == null) return 142L * 1024 * 1024;
                 using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
                 long sum = 0;
@@ -371,7 +386,7 @@ namespace BuildBoxInstaller
                 catch { }
             }
 
-            using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("BuildBoxPayload.zip")
+            using var stream = GetPayloadStream()
                 ?? throw new InvalidOperationException("Embedded application payload was not found.");
 
             using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
