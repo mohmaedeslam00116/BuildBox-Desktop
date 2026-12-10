@@ -354,7 +354,7 @@ namespace BuildBoxInstaller
         private void RunInstallation(string targetDir, bool addDesktop, bool addStartMenu, bool addStartup, CancellationToken ct)
         {
             _logBuilder.Clear();
-            Log($"Starting installation v{_appVersion} to '{targetDir}'");
+            Log($"Starting installation v{_appVersion.TrimStart('v', 'V')} to '{targetDir}'");
 
             SetProgress(3, "Checking disk space and permissions...");
             ValidateTargetDirectory(targetDir);

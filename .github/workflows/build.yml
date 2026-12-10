@@ -59,6 +59,10 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: |
+          if (!(Test-Path "installer-wpf/BuildBoxPayload.zip")) {
+            Write-Warning "Skipping WPF installer build because installer-wpf/BuildBoxPayload.zip was not produced by Gradle."
+            exit 0
+          }
           New-Item -ItemType Directory -Force -Path dist-out | Out-Null
           $ver = "2.2.${{ github.run_number }}"
           dotnet publish installer-wpf/BuildBoxInstaller.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:Version=$ver -o dist-out-installer

@@ -53,7 +53,7 @@ fun HarnessPendingEditsBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                Icon(Icons.Default.Difference, null, tint = DesktopColors.WarningAmber, modifier = Modifier.size(14.dp))
+                Icon(Icons.Default.Edit, null, tint = DesktopColors.WarningAmber, modifier = Modifier.size(14.dp))
                 Text(
                     "$changesCount ملفات معدّلة في مساحة العمل بانتظار المراجعة",
                     color = DesktopColors.TextPrimary,
