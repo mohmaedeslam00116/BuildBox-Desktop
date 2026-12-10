@@ -144,12 +144,17 @@ jobs:
       - name: Publish Windows Release
         env:
           GH_TOKEN: ${{ github.token }}
-        shell: pwsh
+        shell: bash
         run: |
-          $files = @(Get-ChildItem -Path "dist-out" -File | ForEach-Object { $_.FullName })
-          if ($files.Count -eq 0) {
-            Write-Error "No release artifacts found in dist-out."
+          shopt -s nullglob
+          files=(dist-out/*)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "Error: No release artifacts found in dist-out." >&2
             exit 1
-          }
-          $TAG = "v2.2.${{ github.run_number }}-win"
-          gh release create $TAG @files --title "BuildBox Windows $TAG" --notes "BuildBox Desktop v2.2.${{ github.run_number }} (SHA256SUMS included)"
+          fi
+          TAG="v2.2.${{ github.run_number }}-win"
+          gh release create "$TAG" "${files[@]}" \
+            -R "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "BuildBox Windows $TAG" \
+            --notes "BuildBox Desktop v2.2.${{ github.run_number }} (SHA256SUMS included)"
