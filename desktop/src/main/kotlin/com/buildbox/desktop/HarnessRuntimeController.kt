@@ -46,7 +46,7 @@ class HarnessRuntimeController(
             durationMs = durationMs,
             level = level
         )
-        runStore.appendEvent(sessSnapshot.id, System.nanoTime(), eventType, detail)
+        runStore.appendEvent(sess.id, System.nanoTime(), eventType, detail)
         onTraceRecorded(ev)
     }
 

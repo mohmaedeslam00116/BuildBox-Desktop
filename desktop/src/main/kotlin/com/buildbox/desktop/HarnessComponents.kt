@@ -223,64 +223,6 @@ fun HarnessCapabilitiesGuideModal(
                 modifier = Modifier.padding(20.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        color = DesktopColors.Background,
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, DesktopColors.Border),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Box(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
-                            if (lineComment.isEmpty()) {
-                                Text("أضف ملاحظة على هذا الملف لإرسالها للوكيل...", color = DesktopColors.TextMuted, fontSize = 11.sp)
-                            }
-                            BasicTextField(
-                                value = lineComment,
-                                onValueChange = { lineComment = it },
-                                textStyle = TextStyle(color = DesktopColors.TextPrimary, fontSize = 11.5.sp),
-                                cursorBrush = SolidColor(DesktopColors.BrandIndigoLight),
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                    DesktopOutlinedButton(
-                        text = "إرفاق للمرسل",
-                        icon = Icons.Default.Add,
-                        enabled = lineComment.isNotBlank(),
-                        onClick = {
-                            onAttachComment(lineComment.trim())
-                            lineComment = ""
-                            onDismiss()
-                        }
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.HelpOutline, null, tint = DesktopColors.BrandIndigoLight, modifier = Modifier.size(18.dp))
-                        Text("دليل قدرات الوكيل والتحكم الآمن", color = DesktopColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Icon(
-                        Icons.Default.Close,
-                        "إغلاق",
-                        tint = DesktopColors.TextSecondary,
-                        modifier = Modifier.size(18.dp).pointerHoverIcon(PointerIcon.Hand).clickable { onDismiss() }
-                    )
-                }
-
-                GuideSectionItem(
-                    title = "1. بروتوكول ACP ثنائي الاتجاه مقابل Headless",
-                    body = "عند توفر ACP (في Antigravity أو codex-acp أو OpenCode)، يتواصل التطبيق مع الوكيل في جلسة مستمرة مع بوابات موافقة تفاعلية وحماية صارمة لمسارات الملفات داخل مجلد المشروع فقط."
-                )
                 GuideSectionItem(
                     title = "2. مستويات الأتمتة الثلاثة (Safe / Ask / Turbo)",
                     body = "• Safe: استكشاف وتحليل فقط؛ يرفض أي تعديل أو أمر خطير.\n• Ask: يطلب موافقتك قبل تعديل الملفات الحساسة أو تشغيل الأوامر.\n• Turbo: تنفيذ تلقائي كامل — يُنصح بمراجعة التغييرات من شريط 'تغييرات' قبل الرفع."
@@ -374,6 +316,65 @@ fun HarnessDiffPreviewDialog(
                         )
                     }
                 }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        color = DesktopColors.Background,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, DesktopColors.Border),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
+                            if (lineComment.isEmpty()) {
+                                Text("أضف ملاحظة على هذا الملف لإرسالها للوكيل...", color = DesktopColors.TextMuted, fontSize = 11.sp)
+                            }
+                            BasicTextField(
+                                value = lineComment,
+                                onValueChange = { lineComment = it },
+                                textStyle = TextStyle(color = DesktopColors.TextPrimary, fontSize = 11.5.sp),
+                                cursorBrush = SolidColor(DesktopColors.BrandIndigoLight),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                    DesktopOutlinedButton(
+                        text = "إرفاق للمرسل",
+                        icon = Icons.Default.Add,
+                        enabled = lineComment.isNotBlank(),
+                        onClick = {
+                            onAttachComment(lineComment.trim())
+                            lineComment = ""
+                            onDismiss()
+                        }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.HelpOutline, null, tint = DesktopColors.BrandIndigoLight, modifier = Modifier.size(18.dp))
+                        Text("دليل قدرات الوكيل والتحكم الآمن", color = DesktopColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Icon(
+                        Icons.Default.Close,
+                        "إغلاق",
+                        tint = DesktopColors.TextSecondary,
+                        modifier = Modifier.size(18.dp).pointerHoverIcon(PointerIcon.Hand).clickable { onDismiss() }
+                    )
+                }
+
+                GuideSectionItem(
+                    title = "1. بروتوكول ACP ثنائي الاتجاه مقابل Headless",
+                    body = "عند توفر ACP (في Antigravity أو codex-acp أو OpenCode)، يتواصل التطبيق مع الوكيل في جلسة مستمرة مع بوابات موافقة تفاعلية وحماية صارمة لمسارات الملفات داخل مجلد المشروع فقط."
+                )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
