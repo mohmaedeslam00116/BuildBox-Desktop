@@ -29,32 +29,52 @@ jobs:
           gradle-version: "9.3.1"
 
       - name: Build Portable Windows Distributable
+        id: gradle_build
         env:
           GITHUB_OAUTH_CLIENT_ID: ${{ secrets.OAUTH_CLIENT_ID }}
         run: gradle :desktop:createDistributable --no-daemon --stacktrace
 
+      - name: Run Harness Unit Tests
+        if: always()
+        continue-on-error: true
+        run: gradle :desktop:test --no-daemon --stacktrace
+
       - name: Package Portable ZIP & Installer Payload
+        if: steps.gradle_build.outcome == 'success'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist-out | Out-Null
           Compress-Archive -Path "desktop/build/compose/binaries/main/app/BuildBox/*" -DestinationPath "dist-out/BuildBox-Windows-Portable.zip" -Force
           Copy-Item "dist-out/BuildBox-Windows-Portable.zip" "installer-wpf/BuildBoxPayload.zip" -Force
 
-      - name: Build Custom Dark RTL WPF Installer (.exe)
+      - name: Build Premium English WPF Installer (.exe)
+        if: steps.gradle_build.outcome == 'success'
         shell: pwsh
         run: |
           $ver = "2.2.${{ github.run_number }}"
           dotnet publish installer-wpf/BuildBoxInstaller.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:Version=$ver -o dist-out-installer
           Copy-Item "dist-out-installer/BuildBox-Setup.exe" "dist-out/BuildBox-Setup-v$ver.exe" -Force
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload Build & Test Diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BuildBox-Diagnostics
+          path: |
+            desktop/build/reports/**
+            build/reports/**
+          if-no-files-found: ignore
+
+      - name: Upload Windows Artifacts
+        if: steps.gradle_build.outcome == 'success'
+        uses: actions/upload-artifact@v4
         with:
           name: BuildBox-Windows-Desktop
           path: dist-out/*
           if-no-files-found: error
 
       - name: Publish Windows Release
-        if: success()
+        if: success() && steps.gradle_build.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh

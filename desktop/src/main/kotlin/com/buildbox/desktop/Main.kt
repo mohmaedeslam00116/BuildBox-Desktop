@@ -278,8 +278,9 @@ fun BuildBoxDesktopApp(
     val scope = rememberCoroutineScope()
 
     var config by remember { mutableStateOf(client.loadConfig()) }
-    LaunchedEffect(config.enableHarnessAuditLog) {
+    LaunchedEffect(config.enableHarnessAuditLog, config.enableHarnessMemory) {
         HarnessObservability.isAuditEnabled = config.enableHarnessAuditLog
+        HarnessMemoryStore.isMemoryEnabled = config.enableHarnessMemory
     }
     var tokenInput by remember { mutableStateOf(config.token) }
     var oauthClientIdInput by remember {
@@ -332,6 +333,7 @@ fun BuildBoxDesktopApp(
     var gitChanges by remember { mutableStateOf<List<WorkspaceFileChange>>(emptyList()) }
     var traceEvents by remember { mutableStateOf<List<HarnessTraceEvent>>(emptyList()) }
     var autoHealStatus by remember { mutableStateOf(AutoHealStatus()) }
+    var workspaceMemories by remember { mutableStateOf<List<HarnessMemoryEntry>>(emptyList()) }
 
     fun recordTrace(
         sess: AgentSession,
@@ -360,6 +362,7 @@ fun BuildBoxDesktopApp(
 
     LaunchedEffect(activeAgentSession.id, activeAgentSession.workspacePath) {
         refreshGitChanges(activeAgentSession.workspacePath)
+        workspaceMemories = HarnessMemoryStore.loadMemories(activeAgentSession.workspacePath)
     }
 
     LaunchedEffect(agentSessions) {
@@ -394,6 +397,7 @@ fun BuildBoxDesktopApp(
     var toasts by remember { mutableStateOf<List<ToastMessage>>(emptyList()) }
 
     fun pushToast(text: String, type: ToastType = ToastType.INFO) {
+        if (HarnessEventQueue.deferIfTyping(text, type)) return
         val toast = ToastMessage(id = System.nanoTime(), text = text, type = type)
         toasts = (toasts + toast).takeLast(3)
         scope.launch {
@@ -465,285 +469,38 @@ fun BuildBoxDesktopApp(
         activeAgentSessionId = next.id
     }
 
+    val harnessController = remember {
+        HarnessRuntimeController(
+            scope = scope,
+            acpClients = acpClients,
+            onActiveProcessChanged = { activeCliProcess = it },
+            onUpdateSession = { sid, transform ->
+                agentSessions = agentSessions.map { if (it.id == sid) transform(it) else it }
+            },
+            onTraceRecorded = { ev ->
+                traceEvents = (traceEvents + ev).takeLast(120)
+            },
+            onRefreshGitChanges = { ws -> refreshGitChanges(ws) }
+        )
+    }
+
     suspend fun runAgentPromptAwait(
         promptText: String,
         displayPrompt: String = promptText.trim()
     ): Boolean {
-        val cleanPrompt = promptText.trim()
-        if (cleanPrompt.isEmpty() || activeAgentSession.isRunning) return false
-
         val sessSnapshot = activeAgentSession
-        val status = cliStatuses[sessSnapshot.provider]
-        val exePath = status?.resolvedPath?.takeIf { it.isNotBlank() }
-            ?: CliHarnessRunner.resolveExecutable(
-                sessSnapshot.provider.binaryName,
-                CliHarnessRunner.customPathFor(sessSnapshot.provider, config)
-            )
-
-        if (exePath.isNullOrBlank()) {
-            recordTrace(sessSnapshot, "cli.missing", "${sessSnapshot.provider.binaryName} not found", level = TraceLevel.ERROR)
-            updateActiveSession { s ->
-                s.copy(
-                    items = s.items + AgentTimelineItem.SystemNoticeItem(
-                        id = "err-${System.nanoTime()}",
-                        title = "${sessSnapshot.provider.displayName} غير مثبّت",
-                        detail = "لم يتم العثور على ${sessSnapshot.provider.binaryName}. ثبّته بالأمر: ${sessSnapshot.provider.installCommand} أو حدد المسار من إعدادات CLI.",
-                        isError = true
-                    )
-                )
-            }
-            pushToast("${sessSnapshot.provider.shortLabel} غير مثبّت على الجهاز", ToastType.ERROR)
-            return false
-        }
-
-        harnessComposerText = ""
-        val turnStartMs = System.currentTimeMillis()
-        val userItemId = "usr-${System.nanoTime()}"
-        val msgItemId = "msg-${System.nanoTime()}"
-        val thoughtItemId = "thought-${System.nanoTime()}"
-        val turnSources = java.util.Collections.synchronizedSet(linkedSetOf<String>())
-        val nowStr = java.time.LocalTime.now().toString().take(8)
-        val autoTitle = if (sessSnapshot.items.isEmpty()) displayPrompt.take(34) else sessSnapshot.title
-
-        // KV-cache-friendly tail status block appended strictly at the end
-        val promptWithTail = cleanPrompt + HarnessObservability.buildTailStatusContext(
-            session = sessSnapshot,
+        HarnessEventQueue.markUserTyping(false)
+        return harnessController.executeAgentTurn(
+            sessSnapshot = sessSnapshot,
+            config = config,
+            cliStatus = cliStatuses[sessSnapshot.provider],
+            promptText = promptText,
+            displayPrompt = displayPrompt,
             gitChangesCount = gitChanges.size,
-            autoHeal = autoHealStatus
+            autoHealStatus = autoHealStatus,
+            onClearComposer = { harnessComposerText = "" },
+            onMissingCliToast = { prov -> pushToast("${prov.shortLabel} غير مثبّت على الجهاز", ToastType.ERROR) }
         )
-
-        recordTrace(sessSnapshot, "turn.start", displayPrompt.take(100))
-
-        updateActiveSession { s ->
-            s.copy(
-                title = autoTitle,
-                isRunning = true,
-                updatedAt = System.currentTimeMillis(),
-                items = s.items + listOf(
-                    AgentTimelineItem.UserPromptItem(
-                        id = userItemId,
-                        text = displayPrompt,
-                        timestamp = nowStr,
-                        provider = sessSnapshot.provider,
-                        workspacePath = sessSnapshot.workspacePath
-                    ),
-                    AgentTimelineItem.AgentMessageItem(
-                        id = msgItemId,
-                        text = "",
-                        isStreaming = true,
-                        provider = sessSnapshot.provider,
-                        model = sessSnapshot.model
-                    )
-                )
-            )
-        }
-
-        fun handleHarnessEvent(ev: HarnessStreamEvent) {
-            scope.launch(Dispatchers.Main) {
-                when (ev) {
-                    is HarnessStreamEvent.SessionStarted -> {
-                        updateActiveSession { s -> s.copy(cliSessionId = ev.cliSessionId) }
-                    }
-                    is HarnessStreamEvent.TransportChanged -> {
-                        recordTrace(sessSnapshot, "transport.selected", ev.mode.label)
-                        updateActiveSession { s -> s.copy(transportMode = ev.mode) }
-                    }
-                    is HarnessStreamEvent.ThoughtDelta -> {
-                        updateActiveSession { s ->
-                            val hasThought = s.items.any { it.id == thoughtItemId }
-                            val nextItems = if (hasThought) {
-                                s.items.map { item ->
-                                    if (item is AgentTimelineItem.ThoughtItem && item.id == thoughtItemId) {
-                                        item.copy(text = item.text + ev.text)
-                                    } else item
-                                }
-                            } else {
-                                val msgIdx = s.items.indexOfLast { it.id == msgItemId }
-                                val tItem = AgentTimelineItem.ThoughtItem(id = thoughtItemId, text = ev.text)
-                                if (msgIdx >= 0) s.items.toMutableList().apply { add(msgIdx, tItem) } else s.items + tItem
-                            }
-                            s.copy(items = nextItems)
-                        }
-                    }
-                    is HarnessStreamEvent.TextDelta -> {
-                        updateActiveSession { s ->
-                            s.copy(
-                                items = s.items.map { item ->
-                                    if (item is AgentTimelineItem.AgentMessageItem && item.id == msgItemId) {
-                                        val nextText = if (ev.isReplace) ev.text else item.text + ev.text
-                                        item.copy(text = nextText)
-                                    } else item
-                                }
-                            )
-                        }
-                    }
-                    is HarnessStreamEvent.ToolStarted -> {
-                        val srcLabel = if (ev.detail.isNotBlank()) "${ev.toolName}: ${ev.detail.take(40)}" else ev.toolName
-                        turnSources.add(srcLabel)
-                        recordTrace(sessSnapshot, "tool.start", "${ev.toolName} ${ev.detail}".trim())
-                        val toolId = "tool-${ev.callId}"
-                        updateActiveSession { s ->
-                            val already = s.items.any { it.id == toolId }
-                            val nextItems = if (already) {
-                                s.items.map {
-                                    if (it is AgentTimelineItem.ToolCallItem && it.id == toolId) {
-                                        it.copy(toolName = ev.toolName, detail = ev.detail.ifBlank { it.detail })
-                                    } else it
-                                }
-                            } else {
-                                val msgIdx = s.items.indexOfLast { it.id == msgItemId }
-                                val newTool = AgentTimelineItem.ToolCallItem(
-                                    id = toolId,
-                                    toolName = ev.toolName,
-                                    detail = ev.detail,
-                                    status = ToolCallStatus.RUNNING
-                                )
-                                if (msgIdx >= 0) s.items.toMutableList().apply { add(msgIdx, newTool) } else s.items + newTool
-                            }
-                            s.copy(items = nextItems)
-                        }
-                    }
-                    is HarnessStreamEvent.ToolFinished -> {
-                        recordTrace(
-                            sessSnapshot,
-                            "tool.end",
-                            ev.callId,
-                            level = if (ev.success) TraceLevel.SUCCESS else TraceLevel.ERROR
-                        )
-                        val toolId = "tool-${ev.callId}"
-                        updateActiveSession { s ->
-                            s.copy(
-                                items = s.items.map { item ->
-                                    if (item is AgentTimelineItem.ToolCallItem && item.id == toolId) {
-                                        item.copy(
-                                            status = if (ev.success) ToolCallStatus.SUCCESS else ToolCallStatus.FAILED,
-                                            outputPreview = ev.outputPreview
-                                        )
-                                    } else item
-                                }
-                            )
-                        }
-                    }
-                    is HarnessStreamEvent.UsageReported -> {
-                        recordTrace(sessSnapshot, "usage.reported", ev.summary)
-                        updateActiveSession { s -> s.copy(totalTokensText = ev.summary) }
-                    }
-                    is HarnessStreamEvent.ErrorNotice -> {
-                        recordTrace(sessSnapshot, "agent.notice", ev.message, level = TraceLevel.WARN)
-                        val classified = HarnessObservability.classifyFailure(ev.message, sessSnapshot.provider)
-                        updateActiveSession { s ->
-                            s.copy(
-                                items = s.items + AgentTimelineItem.SystemNoticeItem(
-                                    id = "err-${System.nanoTime()}",
-                                    title = classified.title,
-                                    detail = classified.detail,
-                                    isError = true,
-                                    nextStepHint = classified.nextStepHint,
-                                    recoveryAction = classified.recoveryAction
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        var turnSucceeded = false
-        var acpAttemptedAndDone = false
-        val acpCmd = CliHarnessRunner.buildAcpLaunchCommand(
-            provider = sessSnapshot.provider,
-            executablePath = exePath,
-            acpCommandPath = status?.acpCommandPath.orEmpty(),
-            workspacePath = sessSnapshot.workspacePath
-        )
-
-        if (acpCmd != null) {
-            val key = acpKeyFor(sessSnapshot)
-            val acp = acpClients.getOrPut(key) {
-                AcpClient(
-                    provider = sessSnapshot.provider,
-                    launchCommand = acpCmd,
-                    workspacePath = sessSnapshot.workspacePath
-                )
-            }
-            acp.permissionMode = sessSnapshot.permissionMode
-            acp.onStreamEvent = ::handleHarnessEvent
-            acp.onPermissionRequested = { req ->
-                scope.launch(Dispatchers.Main) {
-                    recordTrace(sessSnapshot, "permission.request", req.toolTitle, level = TraceLevel.WARN)
-                    updateActiveSession { it.copy(pendingPermission = req) }
-                }
-            }
-
-            val connRes = acp.ensureConnected()
-            if (connRes.isSuccess) {
-                val sidRes = acp.ensureSession(if (sessSnapshot.continueSession) sessSnapshot.cliSessionId else null)
-                if (sidRes.isSuccess) {
-                    val sid = sidRes.getOrThrow()
-                    acp.setMode(sessSnapshot.permissionMode)
-                    handleHarnessEvent(HarnessStreamEvent.TransportChanged(HarnessTransportMode.ACP_PERSISTENT))
-                    handleHarnessEvent(HarnessStreamEvent.SessionStarted(sid))
-                    val promptRes = acp.sendPrompt(sid, promptWithTail, sessSnapshot.model)
-                    acpAttemptedAndDone = true
-                    turnSucceeded = promptRes.isSuccess
-                    promptRes.onFailure { err ->
-                        handleHarnessEvent(HarnessStreamEvent.ErrorNotice(err.message ?: "توقفت جولة ACP"))
-                    }
-                } else {
-                    acp.close()
-                    acpClients.remove(key)
-                }
-            } else {
-                acp.close()
-                acpClients.remove(key)
-            }
-        }
-
-        if (!acpAttemptedAndDone) {
-            handleHarnessEvent(HarnessStreamEvent.TransportChanged(HarnessTransportMode.HEADLESS_FALLBACK))
-            val result = CliHarnessRunner.runPromptStreaming(
-                provider = sessSnapshot.provider,
-                executablePath = exePath,
-                prompt = promptWithTail,
-                model = sessSnapshot.model,
-                permissionMode = sessSnapshot.permissionMode,
-                workspacePath = sessSnapshot.workspacePath,
-                continueSession = sessSnapshot.continueSession,
-                cliSessionId = sessSnapshot.cliSessionId,
-                onProcessStarted = { proc ->
-                    scope.launch(Dispatchers.Main) { activeCliProcess = proc }
-                },
-                onEvent = ::handleHarnessEvent
-            )
-            turnSucceeded = result.getOrNull() == 0
-            result.onFailure { err ->
-                handleHarnessEvent(HarnessStreamEvent.ErrorNotice(err.message ?: "فشل تشغيل الوكيل"))
-            }
-        }
-
-        val elapsed = System.currentTimeMillis() - turnStartMs
-        recordTrace(
-            sessSnapshot,
-            "turn.end",
-            if (turnSucceeded) "completed" else "failed_or_interrupted",
-            durationMs = elapsed,
-            level = if (turnSucceeded) TraceLevel.SUCCESS else TraceLevel.WARN
-        )
-
-        activeCliProcess = null
-        refreshGitChanges(sessSnapshot.workspacePath)
-        updateActiveSession { s ->
-            s.copy(
-                isRunning = false,
-                pendingPermission = null,
-                items = s.items.map { item ->
-                    if (item is AgentTimelineItem.AgentMessageItem && item.id == msgItemId) {
-                        item.copy(isStreaming = false, sources = turnSources.toList())
-                    } else item
-                }
-            )
-        }
-        return turnSucceeded
     }
 
     fun runAgentPrompt(promptText: String) {
@@ -1746,6 +1503,32 @@ fun BuildBoxDesktopApp(
                                         },
                                         onEditAndRetryPrompt = { text ->
                                             harnessComposerText = text
+                                        },
+                                        memories = workspaceMemories,
+                                        isMemoryEnabled = config.enableHarnessMemory,
+                                        onToggleMemoryEnabled = {
+                                            val next = !config.enableHarnessMemory
+                                            config = config.copy(enableHarnessMemory = next)
+                                            client.saveConfig(config)
+                                            HarnessMemoryStore.isMemoryEnabled = next
+                                            pushToast(if (next) "تم تفعيل ذاكرة المشروع." else "تم إيقاف ذاكرة المشروع.", ToastType.INFO)
+                                        },
+                                        onAddMemory = { summary ->
+                                            HarnessMemoryStore.addMemory(activeAgentSession.workspacePath, summary)
+                                            workspaceMemories = HarnessMemoryStore.loadMemories(activeAgentSession.workspacePath)
+                                            pushToast("تم حفظ القاعدة في ذاكرة المشروع.", ToastType.SUCCESS)
+                                        },
+                                        onDeleteMemory = { memId ->
+                                            HarnessMemoryStore.deleteMemory(memId)
+                                            workspaceMemories = HarnessMemoryStore.loadMemories(activeAgentSession.workspacePath)
+                                        },
+                                        onClearWorkspaceMemories = {
+                                            HarnessMemoryStore.clearWorkspaceMemories(activeAgentSession.workspacePath)
+                                            workspaceMemories = HarnessMemoryStore.loadMemories(activeAgentSession.workspacePath)
+                                            pushToast("تم مسح ذاكرة هذا المشروع.", ToastType.INFO)
+                                        },
+                                        onInspectFileDiff = { ch ->
+                                            AgentSessionStore.inspectFileDiff(activeAgentSession.workspacePath, ch.path)
                                         },
                                         onRefreshClis = ::refreshCliStatuses,
                                         onOpenCliSettings = {

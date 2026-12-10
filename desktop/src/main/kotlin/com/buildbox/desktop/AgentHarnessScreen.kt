@@ -46,6 +46,9 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -128,6 +131,13 @@ fun AgentHarnessScreen(
     onRevertAllChanges: () -> Unit = {},
     onRecoveryAction: (FailureRecoveryAction) -> Unit = {},
     onEditAndRetryPrompt: (String) -> Unit = {},
+    memories: List<HarnessMemoryEntry> = emptyList(),
+    isMemoryEnabled: Boolean = true,
+    onToggleMemoryEnabled: () -> Unit = {},
+    onAddMemory: (String) -> Unit = {},
+    onDeleteMemory: (String) -> Unit = {},
+    onClearWorkspaceMemories: () -> Unit = {},
+    onInspectFileDiff: suspend (WorkspaceFileChange) -> String = { "" },
     onRefreshClis: () -> Unit,
     onOpenCliSettings: () -> Unit,
     onCopyText: (String) -> Unit
@@ -141,6 +151,9 @@ fun AgentHarnessScreen(
     var showRepoMenu by remember { mutableStateOf(false) }
     var showChangesDrawer by remember { mutableStateOf(false) }
     var showTraceDrawer by remember { mutableStateOf(false) }
+    var showMemoryDrawer by remember { mutableStateOf(false) }
+    var showGuideModal by remember { mutableStateOf(false) }
+    var previewDiffTarget by remember { mutableStateOf<Pair<WorkspaceFileChange, String>?>(null) }
 
     val activeStatus = cliStatuses[session.provider]
     val isCliReady = activeStatus?.isInstalled == true
@@ -257,6 +270,41 @@ fun AgentHarnessScreen(
                                 fontSize = 10.5.sp
                             )
                         }
+                    }
+                }
+                Surface(
+                    color = if (showMemoryDrawer) DesktopColors.SelectedCardBg else DesktopColors.SurfaceVariant,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, DesktopColors.BorderSubtle),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable { showMemoryDrawer = !showMemoryDrawer }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Default.Psychology, null, tint = if (showMemoryDrawer) DesktopColors.BrandIndigoLight else DesktopColors.TextSecondary, modifier = Modifier.size(12.dp))
+                        Text(
+                            "الذاكرة (${memories.size})",
+                            color = if (showMemoryDrawer) DesktopColors.BrandIndigoLight else DesktopColors.TextSecondary,
+                            fontSize = 10.5.sp
+                        )
+                    }
+                }
+                Surface(
+                    color = DesktopColors.SurfaceVariant,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, DesktopColors.BorderSubtle),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable { showGuideModal = true }
+                ) {
+                    Box(modifier = Modifier.padding(5.dp)) {
+                        Icon(Icons.Default.HelpOutline, "دليل التحكم الآمن", tint = DesktopColors.TextSecondary, modifier = Modifier.size(14.dp))
                     }
                 }
                 Surface(
@@ -401,6 +449,20 @@ fun AgentHarnessScreen(
                                     ) {
                                         Text(ch.statusCode, color = badgeColor, fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                         Text("\u200E${ch.path}", color = DesktopColors.TextPrimary, fontFamily = FontFamily.Monospace, fontSize = 10.5.sp)
+                                        Icon(
+                                            Icons.Default.Visibility,
+                                            "معاينة الفروقات",
+                                            tint = DesktopColors.BrandIndigoLight,
+                                            modifier = Modifier
+                                                .size(12.dp)
+                                                .pointerHoverIcon(PointerIcon.Hand)
+                                                .clickable {
+                                                    uiScope.launch {
+                                                        val diff = onInspectFileDiff(ch)
+                                                        previewDiffTarget = ch to diff
+                                                    }
+                                                }
+                                        )
                                         if (!session.isRunning) {
                                             Icon(
                                                 Icons.Default.Undo,
@@ -420,6 +482,18 @@ fun AgentHarnessScreen(
                     HorizontalDivider(color = DesktopColors.BorderSubtle, thickness = 1.dp)
                 }
             }
+        }
+
+        AnimatedVisibility(visible = showMemoryDrawer) {
+            HarnessMemoryDrawer(
+                memories = memories,
+                isMemoryEnabled = isMemoryEnabled,
+                workspacePath = session.workspacePath,
+                onToggleMemoryEnabled = onToggleMemoryEnabled,
+                onAddMemory = onAddMemory,
+                onDeleteMemory = onDeleteMemory,
+                onClearWorkspaceMemories = onClearWorkspaceMemories
+            )
         }
 
         AnimatedVisibility(visible = showTraceDrawer) {
@@ -465,8 +539,7 @@ fun AgentHarnessScreen(
                                     color = DesktopColors.BrandIndigoLight,
                                     fontSize = 11.sp,
                                     modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable {
-                                        val dump = traceEvents.joinToString("
-") {
+                                        val dump = traceEvents.joinToString("\n") {
                                             "[${it.timestamp}] ${it.provider}/${it.transport} ${it.eventType}: ${it.detail}" +
                                                 (it.durationMs?.let { d -> " (${d}ms)" } ?: "")
                                         }
@@ -1053,7 +1126,10 @@ fun AgentHarnessScreen(
                         }
                         BasicTextField(
                             value = composerText,
-                            onValueChange = onComposerTextChange,
+                            onValueChange = {
+                                HarnessEventQueue.markUserTyping(it.isNotBlank())
+                                onComposerTextChange(it)
+                            },
                             textStyle = TextStyle(
                                 color = DesktopColors.TextPrimary,
                                 fontSize = 13.5.sp
@@ -1294,6 +1370,18 @@ fun AgentHarnessScreen(
                 }
             }
         }
+    }
+
+    if (showGuideModal) {
+        HarnessCapabilitiesGuideModal(onDismiss = { showGuideModal = false })
+    }
+    previewDiffTarget?.let { (chg, diff) ->
+        HarnessDiffPreviewDialog(
+            fileChange = chg,
+            diffText = diff,
+            onRevert = { onRevertFile(chg) },
+            onDismiss = { previewDiffTarget = null }
+        )
     }
 }
 

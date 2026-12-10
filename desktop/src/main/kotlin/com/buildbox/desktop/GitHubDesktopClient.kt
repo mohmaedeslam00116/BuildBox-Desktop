@@ -78,7 +78,8 @@ class GitHubDesktopClient {
                     windowHeight = obj.optInt("windowHeight", 840).coerceIn(680, 2160),
                     windowX = obj.optInt("windowX", -1),
                     windowY = obj.optInt("windowY", -1),
-                    enableHarnessAuditLog = obj.optBoolean("enableHarnessAuditLog", true)
+                    enableHarnessAuditLog = obj.optBoolean("enableHarnessAuditLog", true),
+                    enableHarnessMemory = obj.optBoolean("enableHarnessMemory", true)
                 )
             }
         } catch (_: Exception) {
@@ -122,6 +123,7 @@ class GitHubDesktopClient {
             put("windowX", config.windowX)
             put("windowY", config.windowY)
             put("enableHarnessAuditLog", config.enableHarnessAuditLog)
+            put("enableHarnessMemory", config.enableHarnessMemory)
         }
         configFile.writeText(obj.toString(2), Charsets.UTF_8)
     }

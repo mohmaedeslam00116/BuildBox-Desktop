@@ -221,7 +221,8 @@ data class DesktopConfig(
     val windowHeight: Int = 840,
     val windowX: Int = -1,
     val windowY: Int = -1,
-    val enableHarnessAuditLog: Boolean = true
+    val enableHarnessAuditLog: Boolean = true,
+    val enableHarnessMemory: Boolean = true
 )
 
 data class WhatsNewHighlight(

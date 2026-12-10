@@ -239,4 +239,24 @@ object AgentSessionStore {
                 "تمت استعادة كافة الملفات المتتبعة إلى آخر Commit."
             }
         }
+
+    suspend fun inspectFileDiff(workspacePath: String, relativePath: String): String =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val root = File(workspacePath).canonicalFile
+                if (!root.exists() || !root.isDirectory) return@runCatching ""
+                val target = File(root, relativePath).canonicalFile
+                if (!target.path.startsWith(root.path + File.separator)) return@runCatching ""
+                val proc = ProcessBuilder("git", "diff", "--", relativePath)
+                    .directory(root)
+                    .redirectErrorStream(true)
+                    .start()
+                val out = proc.inputStream.bufferedReader(Charsets.UTF_8).readText()
+                if (proc.waitFor(4, TimeUnit.SECONDS) && proc.exitValue() == 0 && out.isNotBlank()) {
+                    out.take(12000)
+                } else if (target.exists() && target.isFile && target.length() < 32_000) {
+                    target.readText(Charsets.UTF_8).take(12000)
+                } else ""
+            }.getOrDefault("")
+        }
 }
