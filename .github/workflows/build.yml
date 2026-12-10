@@ -92,10 +92,11 @@ jobs:
       - name: Generate SHA-256 Checksums
         shell: pwsh
         run: |
-          Get-ChildItem -Path "dist-out" -File | ForEach-Object {
+          $checksumLines = @(Get-ChildItem -Path "dist-out" -File | Where-Object { $_.Name -ne "SHA256SUMS.txt" } | Sort-Object Name | ForEach-Object {
             $hash = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             "$hash  $($_.Name)"
-          } | Out-File -FilePath "dist-out/SHA256SUMS.txt" -Encoding utf8
+          })
+          $checksumLines | Out-File -FilePath "dist-out/SHA256SUMS.txt" -Encoding utf8
 
       - name: Upload Build & Test Diagnostics
         if: failure()
