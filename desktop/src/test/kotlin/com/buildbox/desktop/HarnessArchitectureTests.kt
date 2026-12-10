@@ -59,4 +59,55 @@ class HarnessArchitectureTests {
             HarnessMemoryStore.clearWorkspaceMemories(ws)
         }
     }
+
+    @Test
+    fun `sequence reducer rejects duplicate eventIds and out-of-order seq numbers`() {
+        val reducer = HarnessSequenceReducer()
+        val ev1 = HarnessEventEnvelope("evt-1", 1L, "run-1", HarnessStreamEvent.TextDelta("Hello"))
+        val ev1Dup = HarnessEventEnvelope("evt-1", 2L, "run-1", HarnessStreamEvent.TextDelta("Hello"))
+        val evOutOfOrder = HarnessEventEnvelope("evt-2", 1L, "run-1", HarnessStreamEvent.TextDelta("Stale"))
+        val ev2 = HarnessEventEnvelope("evt-3", 2L, "run-1", HarnessStreamEvent.TextDelta(" World"))
+
+        assertTrue(reducer.accept(ev1))
+        assertFalse(reducer.accept(ev1Dup))
+        assertFalse(reducer.accept(evOutOfOrder))
+        assertTrue(reducer.accept(ev2))
+        assertEquals(2L, reducer.lastSeq("run-1"))
+    }
+
+    @Test
+    fun `side effect classifier separates read, write, shell, and network scopes`() {
+        val read = SideEffectClassifier.classify("read_file", "read", "src/Main.kt")
+        assertEquals(SideEffectScope.READ, read.scope)
+
+        val write = SideEffectClassifier.classify("edit_file", "write", "desktop/Main.kt")
+        assertEquals(SideEffectScope.WRITE_WORKSPACE, write.scope)
+        assertEquals(ReversibilityKind.REVERSIBLE_GIT, write.reversibility)
+
+        val shell = SideEffectClassifier.classify("bash", "exec", "rm -rf build/")
+        assertEquals(SideEffectScope.EXEC_SHELL, shell.scope)
+        assertEquals(ReversibilityKind.IRREVERSIBLE, shell.reversibility)
+
+        val net = SideEffectClassifier.classify("http_push", "network", "https://api.github.com/releases")
+        assertEquals(SideEffectScope.EXTERNAL_NETWORK, net.scope)
+        assertEquals(ReversibilityKind.IRREVERSIBLE, net.reversibility)
+    }
+
+    @Test
+    fun `timeline grouper collapses consecutive read successes but never hides failures or writes`() {
+        val items = listOf(
+            AgentTimelineItem.ToolCallItem("t1", "read_file", "A.kt", "", ToolCallStatus.SUCCESS),
+            AgentTimelineItem.ToolCallItem("t2", "grep_search", "Main", "", ToolCallStatus.SUCCESS),
+            AgentTimelineItem.ToolCallItem("t3", "read_file", "Broken.kt", "err", ToolCallStatus.FAILED),
+            AgentTimelineItem.ToolCallItem("t4", "edit_file", "Main.kt", "", ToolCallStatus.SUCCESS),
+            AgentTimelineItem.ToolCallItem("t5", "read_file", "B.kt", "", ToolCallStatus.RUNNING)
+        )
+        val grouped = HarnessTimelineGrouper.group(items)
+        assertEquals(4, grouped.size)
+        assertTrue(grouped[0] is GroupedTimelineEntry.ActivityGroup)
+        assertEquals(2, (grouped[0] as GroupedTimelineEntry.ActivityGroup).steps.size)
+        assertTrue(grouped[1] is GroupedTimelineEntry.SingleItem)
+        assertTrue(grouped[2] is GroupedTimelineEntry.SingleItem)
+        assertTrue(grouped[3] is GroupedTimelineEntry.SingleItem)
+    }
 }

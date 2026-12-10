@@ -69,6 +69,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -745,6 +746,9 @@ fun AgentHarnessScreen(
                     }
                 }
             } else {
+                val groupedEntries = remember(session.items) {
+                    HarnessTimelineGrouper.group(session.items)
+                }
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
@@ -753,25 +757,31 @@ fun AgentHarnessScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item { Spacer(Modifier.height(8.dp)) }
-                    items(session.items, key = { it.id }) { item ->
+                    items(groupedEntries, key = { it.key }) { entry ->
                         Box(
                             modifier = Modifier.fillMaxWidth(),
                             contentAlignment = Alignment.Center
                         ) {
                             Box(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
-                                when (item) {
-                                    is AgentTimelineItem.UserPromptItem -> UserPromptCard(item, onEditAndRetryPrompt)
-                                    is AgentTimelineItem.ThoughtItem -> ThoughtTimelineCard(item)
-                                    is AgentTimelineItem.ToolCallItem -> ToolCallTimelineCard(item)
-                                    is AgentTimelineItem.AgentMessageItem -> AgentMessageCard(
-                                        item = item,
-                                        transportMode = session.transportMode,
-                                        onCopyText = onCopyText,
-                                        onFeedback = onFeedbackMessage,
-                                        onRetryLast = { onRecoveryAction(FailureRecoveryAction.RETRY_LAST) },
-                                        onNewSession = onNewSession
+                                when (entry) {
+                                    is GroupedTimelineEntry.ActivityGroup -> ActivityGroupCard(
+                                        group = entry,
+                                        onCopyText = onCopyText
                                     )
-                                    is AgentTimelineItem.SystemNoticeItem -> SystemNoticeCard(item, onRecoveryAction)
+                                    is GroupedTimelineEntry.SingleItem -> when (val item = entry.item) {
+                                        is AgentTimelineItem.UserPromptItem -> UserPromptCard(item, onEditAndRetryPrompt)
+                                        is AgentTimelineItem.ThoughtItem -> OperationalStatusCard(item)
+                                        is AgentTimelineItem.ToolCallItem -> EnhancedToolCallCard(item, onCopyText = onCopyText)
+                                        is AgentTimelineItem.AgentMessageItem -> AgentMessageCard(
+                                            item = item,
+                                            transportMode = session.transportMode,
+                                            onCopyText = onCopyText,
+                                            onFeedback = onFeedbackMessage,
+                                            onRetryLast = { onRecoveryAction(FailureRecoveryAction.RETRY_LAST) },
+                                            onNewSession = onNewSession
+                                        )
+                                        is AgentTimelineItem.SystemNoticeItem -> SystemNoticeCard(item, onRecoveryAction)
+                                    }
                                 }
                             }
                         }
@@ -816,7 +826,7 @@ fun AgentHarnessScreen(
             }
         }
 
-        // 2b. Interactive ACP Permission Approval Card
+        // 2b. Interactive ACP Concrete Permission Approval Card + Mid-Run Steerable Bar
         session.pendingPermission?.let { perm ->
             Box(
                 modifier = Modifier
@@ -824,69 +834,47 @@ fun AgentHarnessScreen(
                     .padding(horizontal = 24.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Surface(
-                    color = DesktopColors.WarningContainer.copy(alpha = 0.55f),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, DesktopColors.WarningAmber.copy(alpha = 0.6f)),
-                    modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Default.Security, null, tint = DesktopColors.WarningAmber, modifier = Modifier.size(16.dp))
-                            Text(
-                                "طلب موافقة تفاعلية (ACP): ${perm.toolTitle}",
-                                color = DesktopColors.TextPrimary,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp
-                            )
-                        }
-                        if (perm.detail.isNotBlank()) {
-                            Text(
-                                "\u200E${perm.detail}",
-                                color = DesktopColors.TextSecondary,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
-                                maxLines = 4,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            perm.options.forEach { opt ->
-                                val isReject = opt.kind.contains("reject", ignoreCase = true)
-                                if (isReject) {
-                                    DesktopOutlinedButton(
-                                        text = opt.name,
-                                        icon = Icons.Default.Cancel,
-                                        onClick = { onResolvePermission(perm.requestId, opt.optionId) }
-                                    )
-                                } else {
-                                    AnimatedGradientButton(
-                                        text = opt.name,
-                                        icon = Icons.Default.CheckCircle,
-                                        height = 32.dp,
-                                        onClick = { onResolvePermission(perm.requestId, opt.optionId) }
-                                    )
+                ConcreteApprovalCard(
+                    perm = perm,
+                    onResolvePermission = onResolvePermission
+                )
+            }
+        }
+        if (session.isRunning) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                val queueSnap by HarnessEventQueue.snapshot.collectAsState()
+                SteerableRunBar(
+                    hasDraftText = composerText.isNotBlank(),
+                    pendingQueueCount = queueSnap.pendingCount,
+                    onAction = { action ->
+                        val draft = composerText.trim()
+                        when (action) {
+                            SteeredPromptAction.QUEUE -> {
+                                if (draft.isNotEmpty()) {
+                                    HarnessEventQueue.enqueue(HarnessTaskPriority.URGENT_USER, draft)
+                                    onComposerTextChange("")
                                 }
                             }
-                            if (perm.options.none { it.kind.contains("reject", true) }) {
-                                DesktopOutlinedButton(
-                                    text = "رفض / إلغاء",
-                                    icon = Icons.Default.Cancel,
-                                    onClick = { onResolvePermission(perm.requestId, null) }
-                                )
+                            SteeredPromptAction.STEER -> {
+                                if (draft.isNotEmpty()) {
+                                    HarnessEventQueue.enqueue(HarnessTaskPriority.URGENT_USER, "[STEER] $draft")
+                                    onComposerTextChange("")
+                                }
+                            }
+                            SteeredPromptAction.STOP_AND_SEND -> {
+                                onStopProcess()
+                                if (draft.isNotEmpty()) {
+                                    onSendPrompt(draft)
+                                }
                             }
                         }
                     }
-                }
+                )
             }
         }
 
@@ -1380,6 +1368,10 @@ fun AgentHarnessScreen(
             fileChange = chg,
             diffText = diff,
             onRevert = { onRevertFile(chg) },
+            onAttachComment = { commentNote ->
+                val prefix = if (composerText.isBlank()) "" else "\n"
+                onComposerTextChange(composerText + prefix + "@diff(${chg.path}): $commentNote")
+            },
             onDismiss = { previewDiffTarget = null }
         )
     }
