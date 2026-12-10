@@ -1,5 +1,6 @@
 package com.buildbox.desktop
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -97,7 +98,7 @@ class AcpClient(
                             val line = errReader.readLine() ?: break
                             val trimmed = line.trim()
                             if (trimmed.contains("error", ignoreCase = true) || trimmed.contains("fatal", ignoreCase = true)) {
-                                onStreamEvent?.invoke(HarnessStreamEvent.ErrorNotice(trimmed.take(400)))
+                                onStreamEvent?.invoke(HarnessStreamEvent.ErrorNotice(HarnessSecretRedactor.redact(trimmed).take(400)))
                             }
                         }
                     }
@@ -111,6 +112,10 @@ class AcpClient(
                     BufferedReader(InputStreamReader(proc.inputStream, Charsets.UTF_8)).use { reader ->
                         while (true) {
                             val line = reader.readLine() ?: break
+                            if (line.length > 512 * 1024) {
+                                onStreamEvent?.invoke(HarnessStreamEvent.ErrorNotice("تم تجاهل إطار ACP ضخم يتجاوز 512 KB."))
+                                continue
+                            }
                             val trimmed = line.trim()
                             if (!trimmed.startsWith("{")) continue
                             handleIncomingFrame(trimmed)
@@ -144,8 +149,9 @@ class AcpClient(
                 caps.optJSONObject("sessions")?.optBoolean("load", false) == true
             supportsSetMode = caps.optBoolean("setMode", false) ||
                 caps.optJSONObject("sessions")?.optBoolean("setMode", false) == true
-        }.onFailure {
+        }.onFailure { err ->
             close()
+            if (err is CancellationException) throw err
         }
     }
 
@@ -444,29 +450,32 @@ class AcpClient(
             )
         }
 
-        // Policy auto-resolution for Turbo or Safe Read-Only modes
-        when (permissionMode) {
-            HarnessPermissionMode.FULL_BYPASS -> {
+        // Unified Host Policy Enforcement Point (fail-closed on credential paths, destructive commands, and R3)
+        val policyDecision = HarnessPolicyEngine.evaluateAcpPermission(
+            toolTitle = toolTitle,
+            toolKind = toolKind,
+            target = detail.ifBlank { toolTitle },
+            mode = permissionMode
+        )
+        when (policyDecision) {
+            PolicyDecision.DENY -> {
+                val rejectOpt = options.firstOrNull { it.kind.contains("reject", true) }
+                sendPermissionOutcome(reqIdAny, rejectOpt?.optionId)
+                onStreamEvent?.invoke(
+                    HarnessStreamEvent.ErrorNotice(
+                        HarnessSecretRedactor.redact("تم رفض العملية بواسطة سياسة الأمان (${permissionMode.label}): $toolTitle")
+                    )
+                )
+                return
+            }
+            PolicyDecision.ALLOW -> {
                 val allowOpt = options.firstOrNull { it.kind.contains("allow_always", true) }
                     ?: options.firstOrNull { it.kind.contains("allow", true) }
                     ?: options.firstOrNull()
                 sendPermissionOutcome(reqIdAny, allowOpt?.optionId)
                 return
             }
-
-            HarnessPermissionMode.SAFE_READ_ONLY -> {
-                val isMutating = toolKind.lowercase() in setOf("edit", "delete", "move", "execute")
-                if (isMutating) {
-                    val rejectOpt = options.firstOrNull { it.kind.contains("reject", true) }
-                    sendPermissionOutcome(reqIdAny, rejectOpt?.optionId)
-                    onStreamEvent?.invoke(
-                        HarnessStreamEvent.ErrorNotice("تم رفض العملية تلقائياً في وضع Safe: $toolTitle")
-                    )
-                    return
-                }
-            }
-
-            HarnessPermissionMode.WORKSPACE_AUTO -> Unit
+            PolicyDecision.REQUIRE_APPROVAL -> Unit
         }
 
         val reqKey = "perm-${System.nanoTime()}"
@@ -477,7 +486,7 @@ class AcpClient(
                 requestId = reqKey,
                 toolTitle = toolTitle,
                 toolKind = toolKind,
-                detail = detail,
+                detail = HarnessSecretRedactor.redact(detail),
                 options = options
             )
         )

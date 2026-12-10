@@ -17,7 +17,10 @@ import java.util.Base64
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
 
-class GitHubDesktopClient {
+class GitHubDesktopClient(
+    private val configFile: File = File(System.getProperty("user.home"), ".buildbox/config.json"),
+    private val secretVault: WindowsSecretVault = WindowsSecretVault()
+) {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -26,7 +29,7 @@ class GitHubDesktopClient {
         .build()
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
-    private val configFile = File(System.getProperty("user.home"), ".buildbox/config.json")
+    private val etagCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, String>>()
 
     fun hasExistingConfigFile(): Boolean = configFile.exists()
 
@@ -58,8 +61,26 @@ class GitHubDesktopClient {
                     )
                 }.filter { it.repoFullName.isNotBlank() && it.localPath.isNotBlank() }
 
+                val legacyPlainToken = obj.optString("token", "").trim()
+                val vaultToken = secretVault.loadToken()
+                val resolvedToken = if (vaultToken.isNotBlank()) {
+                    vaultToken
+                } else if (legacyPlainToken.isNotBlank()) {
+                    // Migrate plaintext token into protected vault and scrub config.json
+                    secretVault.saveToken(legacyPlainToken)
+                    legacyPlainToken
+                } else {
+                    ""
+                }
+                if (legacyPlainToken.isNotBlank() && secretVault.hasStoredToken()) {
+                    runCatching {
+                        obj.remove("token")
+                        obj.put("tokenStorage", "dpapi-vault")
+                        configFile.writeText(obj.toString(2), Charsets.UTF_8)
+                    }
+                }
                 DesktopConfig(
-                    token = obj.optString("token", ""),
+                    token = resolvedToken,
                     oauthClientId = obj.optString("oauthClientId", ""),
                     lastRepoFullName = obj.optString("lastRepoFullName", ""),
                     downloadsDir = obj.optString("downloadsDir", defaultDownloadsDir().absolutePath)
@@ -103,8 +124,13 @@ class GitHubDesktopClient {
                 put("lastTriggeredAt", rule.lastTriggeredAt)
             })
         }
+        if (config.token.isNotBlank()) {
+            secretVault.saveToken(config.token)
+        } else {
+            secretVault.clearToken()
+        }
         val obj = JSONObject().apply {
-            put("token", config.token)
+            put("tokenStorage", if (config.token.isNotBlank()) "dpapi-vault" else "none")
             put("oauthClientId", config.oauthClientId)
             put("lastRepoFullName", config.lastRepoFullName)
             put("downloadsDir", config.downloadsDir)
@@ -140,7 +166,89 @@ class GitHubDesktopClient {
             .header("Authorization", "Bearer $token")
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
-            .header("User-Agent", "BuildBox-Desktop/2.0.0")
+            .header("User-Agent", "BuildBox-Desktop/${BuildDesktopConfig.APP_VERSION}")
+    }
+
+    private fun parseNextLink(linkHeader: String?): String? {
+        if (linkHeader.isNullOrBlank()) return null
+        val parts = linkHeader.split(",")
+        for (part in parts) {
+            val segs = part.split(";")
+            if (segs.size >= 2 && segs.any { it.trim().equals("rel="next"", ignoreCase = true) }) {
+                val urlPart = segs[0].trim()
+                if (urlPart.startsWith("<") && urlPart.endsWith(">")) {
+                    return urlPart.substring(1, urlPart.length - 1)
+                }
+            }
+        }
+        return null
+    }
+
+    private suspend fun executeGetWithCacheAndRateLimit(url: String, token: String): Pair<Int, String> {
+        var attempt = 0
+        while (true) {
+            attempt++
+            val cached = etagCache[url]
+            val reqB = requestBuilder(url, token).get()
+            if (cached != null) {
+                reqB.header("If-None-Match", cached.first)
+            }
+            client.newCall(reqB.build()).execute().use { resp ->
+                if (resp.code == 304 && cached != null) {
+                    return 200 to cached.second
+                }
+                if ((resp.code == 429 || (resp.code == 403 && resp.header("X-RateLimit-Remaining") == "0")) && attempt <= 2) {
+                    val retryAfterSec = resp.header("Retry-After")?.toLongOrNull()
+                    val resetEpochSec = resp.header("X-RateLimit-Reset")?.toLongOrNull()
+                    val waitMs = when {
+                        retryAfterSec != null -> retryAfterSec.coerceIn(1L, 15L) * 1000L
+                        resetEpochSec != null -> ((resetEpochSec * 1000L) - System.currentTimeMillis()).coerceIn(1000L, 15_000L)
+                        else -> 2000L * attempt
+                    }
+                    delay(waitMs)
+                    return@use
+                }
+                val body = resp.body?.string().orEmpty()
+                if (resp.isSuccessful) {
+                    val etag = resp.header("ETag")
+                    if (!etag.isNullOrBlank() && body.length <= 2 * 1024 * 1024) {
+                        etagCache[url] = etag to body
+                    }
+                }
+                return resp.code to body
+            }
+        }
+    }
+
+    private suspend fun fetchPaginatedArray(
+        initialUrl: String,
+        token: String,
+        maxPages: Int = 5,
+        arrayKey: String? = null
+    ): List<JSONObject> {
+        val items = ArrayList<JSONObject>()
+        var nextUrl: String? = initialUrl
+        var page = 0
+        while (nextUrl != null && page < maxPages) {
+            page++
+            val req = requestBuilder(nextUrl, token).get().build()
+            client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    error("GitHub API error (${resp.code}): ${extractApiMessage(body)}")
+                }
+                val arr = if (arrayKey != null) {
+                    JSONObject(body).optJSONArray(arrayKey) ?: JSONArray()
+                } else {
+                    JSONArray(body)
+                }
+                for (i in 0 until arr.length()) {
+                    arr.optJSONObject(i)?.let(items::add)
+                }
+                nextUrl = parseNextLink(resp.header("Link"))
+            }
+        }
+        return items
     }
 
 
@@ -457,6 +565,7 @@ class GitHubDesktopClient {
     }
 
     fun clearSession() {
+        secretVault.clearToken()
         val current = loadConfig()
         saveConfig(current.copy(token = ""))
     }
@@ -483,18 +592,12 @@ class GitHubDesktopClient {
 
     suspend fun listRepos(token: String): Result<List<RepoItem>> = withContext(Dispatchers.IO) {
         runCatching {
-            val req = requestBuilder(
+            val objects = fetchPaginatedArray(
                 "https://api.github.com/user/repos?sort=updated&per_page=50&affiliation=owner,collaborator",
-                token
-            ).get().build()
-            client.newCall(req).execute().use { resp ->
-                val body = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) {
-                    error("تعذر جلب المستودعات (${resp.code}): ${extractApiMessage(body)}")
-                }
-                val arr = JSONArray(body)
-                (0 until arr.length()).map { i ->
-                    val o = arr.getJSONObject(i)
+                token,
+                maxPages = 4
+            )
+            objects.map { o ->
                     val ownerObj = o.getJSONObject("owner")
                     RepoItem(
                         name = o.getString("name"),
@@ -508,7 +611,6 @@ class GitHubDesktopClient {
                         hasPages = o.optBoolean("has_pages", false)
                     )
                 }
-            }
         }
     }
 
@@ -598,14 +700,26 @@ class GitHubDesktopClient {
                 if (!resp.isSuccessful) {
                     error("تعذر تحميل ملف السجل (${resp.code})")
                 }
-                val bytes = resp.body?.bytes() ?: error("ملف السجل فارغ")
+                val stream = resp.body?.byteStream() ?: error("ملف السجل فارغ")
                 val sb = StringBuilder()
-                ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
+                val maxTotalChars = 4 * 1024 * 1024
+                var entriesCount = 0
+                ZipInputStream(stream.buffered()).use { zis ->
                     var entry = zis.nextEntry
-                    while (entry != null) {
+                    while (entry != null && entriesCount < 500 && sb.length < maxTotalChars) {
+                        entriesCount++
                         if (!entry.isDirectory && entry.name.endsWith(".txt")) {
                             sb.appendLine("=== ${entry.name} ===")
-                            sb.appendLine(zis.readBytes().toString(Charsets.UTF_8))
+                            val buf = ByteArray(8192)
+                            val entryOut = java.io.ByteArrayOutputStream()
+                            var entryRead = 0
+                            while (entryRead < 1024 * 1024) {
+                                val n = zis.read(buf)
+                                if (n <= 0) break
+                                entryOut.write(buf, 0, n)
+                                entryRead += n
+                            }
+                            sb.appendLine(HarnessSecretRedactor.redact(entryOut.toString(Charsets.UTF_8.name())))
                         }
                         entry = zis.nextEntry
                     }
@@ -801,11 +915,16 @@ class GitHubDesktopClient {
         }
     }
 
-    private fun collectProjectFiles(source: File): Map<String, ByteArray> {
+    fun collectProjectFiles(source: File): Map<String, ByteArray> {
         val ignoredDirs = setOf(
             ".git", ".gradle", ".idea", "build", "node_modules",
-            "__pycache__", ".venv", "venv", "dist", "target", ".dart_tool"
+            "__pycache__", ".venv", "venv", "dist", "target", ".dart_tool",
+            "dist-out", "dist-out-installer"
         )
+        val maxEntries = 10_000
+        val maxFileBytes = 25 * 1024 * 1024
+        val maxTotalBytes = 250L * 1024 * 1024
+        var totalBytes = 0L
         val result = linkedMapOf<String, ByteArray>()
 
         if (source.isFile && source.extension.equals("zip", ignoreCase = true)) {
@@ -814,10 +933,27 @@ class GitHubDesktopClient {
                 var entry = zis.nextEntry
                 while (entry != null) {
                     val norm = entry.name.replace("\\", "/").trimStart('/')
+                    val parts = norm.split('/')
                     if (!entry.isDirectory && norm.isNotBlank() &&
-                        norm.split('/').none { it in ignoredDirs }
+                        parts.none { it in ignoredDirs || it == ".." || it == "." } &&
+                        !SecretExclusionRules.isSensitiveUploadPath(norm)
                     ) {
-                        rawEntries[norm] = zis.readBytes()
+                        if (rawEntries.size >= maxEntries) {
+                            error("تجاوز الأرشيف الحد الأقصى للملفات ($maxEntries).")
+                        }
+                        val baos = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(8192)
+                        var entryBytes = 0
+                        while (true) {
+                            val n = zis.read(buf)
+                            if (n <= 0) break
+                            entryBytes += n
+                            totalBytes += n
+                            if (entryBytes > maxFileBytes) error("تجاوز الملف $norm الحد الأقصى (25 MB).")
+                            if (totalBytes > maxTotalBytes) error("تجاوز إجمالي حجم المشروع الحد الأقصى (250 MB).")
+                            baos.write(buf, 0, n)
+                        }
+                        rawEntries[norm] = baos.toByteArray()
                     }
                     entry = zis.nextEntry
                 }
@@ -827,15 +963,24 @@ class GitHubDesktopClient {
             val stripPrefix = if (allNested && topDirs.size == 1) "${topDirs.first()}/" else ""
             for ((k, v) in rawEntries) {
                 val rel = if (stripPrefix.isNotEmpty()) k.removePrefix(stripPrefix) else k
-                if (rel.isNotBlank()) result[rel] = v
+                if (rel.isNotBlank() && !SecretExclusionRules.isSensitiveUploadPath(rel)) {
+                    result[rel] = v
+                }
             }
         } else if (source.isDirectory) {
             source.walkTopDown()
-                .onEnter { dir -> dir.name !in ignoredDirs }
-                .filter { it.isFile }
+                .onEnter { dir ->
+                    dir.name !in ignoredDirs && !java.nio.file.Files.isSymbolicLink(dir.toPath())
+                }
+                .filter { it.isFile && !java.nio.file.Files.isSymbolicLink(it.toPath()) }
                 .forEach { file ->
                     val rel = file.relativeTo(source).invariantSeparatorsPath
-                    if (rel.isNotBlank()) {
+                    if (rel.isNotBlank() && !SecretExclusionRules.isSensitiveUploadPath(rel)) {
+                        if (result.size >= maxEntries) error("تجاوز المشروع الحد الأقصى للملفات ($maxEntries).")
+                        val len = file.length()
+                        if (len > maxFileBytes) error("تجاوز الملف $rel الحد الأقصى (25 MB).")
+                        totalBytes += len
+                        if (totalBytes > maxTotalBytes) error("تجاوز إجمالي حجم المشروع الحد الأقصى (250 MB).")
                         result[rel] = file.readBytes()
                     }
                 }
@@ -1116,6 +1261,9 @@ class GitHubDesktopClient {
             .build()
         client.newCall(req).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
+            if (resp.code == 409 || resp.code == 422) {
+                error("تعارض في الفرع ($branch): توجد تحديثات أحدث على GitHub. اسحب التعديلات أولاً قبل الرفع.")
+            }
             if (!resp.isSuccessful) error("تعذر تحديث الفرع (${resp.code}): ${extractApiMessage(body)}")
         }
     }
@@ -1375,7 +1523,7 @@ class GitHubDesktopClient {
             val keytoolExe = File(javaHome, "bin/" + if (isWin) "keytool.exe" else "keytool")
             val cmd = if (keytoolExe.exists()) keytoolExe.absolutePath else "keytool"
 
-            val proc = ProcessBuilder(
+            val pb = ProcessBuilder(
                 cmd,
                 "-genkeypair",
                 "-v",
@@ -1384,15 +1532,24 @@ class GitHubDesktopClient {
                 "-keyalg", "RSA",
                 "-keysize", "2048",
                 "-validity", "10000",
-                "-storepass", storePassword,
-                "-keypass", keyPassword,
+                "-storepass:env", "BUILDBOX_KS_STOREPASS",
+                "-keypass:env", "BUILDBOX_KS_KEYPASS",
                 "-dname", "CN=${commonName.replace(",", " ")}, O=BuildBox, C=EG"
-            ).redirectErrorStream(true).start()
+            ).redirectErrorStream(true)
+            pb.environment()["BUILDBOX_KS_STOREPASS"] = storePassword
+            pb.environment()["BUILDBOX_KS_KEYPASS"] = keyPassword
+            val proc = pb.start()
 
             val outText = proc.inputStream.bufferedReader().readText()
-            val exitCode = proc.waitFor()
+            val finished = proc.waitFor(30, TimeUnit.SECONDS)
+            if (!finished) {
+                proc.descendants().forEach { it.destroyForcibly() }
+                proc.destroyForcibly()
+                error("انتهت مهلة إنشاء Keystore عبر keytool.")
+            }
+            val exitCode = proc.exitValue()
             if (exitCode != 0 || !outputFile.exists()) {
-                error("تعذر إنشاء Keystore عبر keytool (رمز $exitCode): ${outText.take(240)}")
+                error("تعذر إنشاء Keystore عبر keytool (رمز $exitCode): ${HarnessSecretRedactor.redact(outText).take(240)}")
             }
             outputFile
         }

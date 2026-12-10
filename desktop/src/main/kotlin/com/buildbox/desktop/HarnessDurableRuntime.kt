@@ -145,7 +145,26 @@ class FileDurableRunStore(
                     put("updatedAtMs", cp.updatedAtMs)
                 })
             }
-            checkpointsFile.writeText(arr.toString(2), Charsets.UTF_8)
+            val tmp = File(baseDir, ".${checkpointsFile.name}.${System.nanoTime()}.tmp")
+            try {
+                tmp.writeText(arr.toString(2), Charsets.UTF_8)
+                try {
+                    java.nio.file.Files.move(
+                        tmp.toPath(),
+                        checkpointsFile.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE
+                    )
+                } catch (_: Exception) {
+                    java.nio.file.Files.move(
+                        tmp.toPath(),
+                        checkpointsFile.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                    )
+                }
+            } finally {
+                if (tmp.exists()) tmp.delete()
+            }
         }
     }
 

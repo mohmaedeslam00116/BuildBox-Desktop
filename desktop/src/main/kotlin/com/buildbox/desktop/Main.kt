@@ -360,6 +360,29 @@ fun BuildBoxDesktopApp(
         }
     }
 
+    LaunchedEffect(Unit) {
+        val interrupted = withContext(Dispatchers.IO) { FileDurableRunStore().reconcileInterruptedRuns() }
+        if (interrupted.isNotEmpty()) {
+            val bySession = interrupted.groupBy { it.sessionId }
+            agentSessions = agentSessions.map { s ->
+                val hits = bySession[s.id].orEmpty()
+                if (hits.isEmpty()) s else s.copy(
+                    items = s.items + hits.map { cp ->
+                        AgentTimelineItem.SystemNoticeItem(
+                            id = "reconcile-${cp.runId}",
+                            title = "تمت استعادة جولة غير مكتملة (${cp.status.name})",
+                            detail = cp.stopReason.ifBlank { "أُغلق التطبيق أثناء تنفيذ الجولة. تحقق من حالة الملفات قبل إعادة الإرسال." },
+                            isError = true,
+                            nextStepHint = "افحص التعديلات في لوحة Git Diff ثم أعد المحاولة إذا لزم.",
+                            recoveryAction = FailureRecoveryAction.RETRY_LAST
+                        )
+                    }
+                )
+            }
+            pushToast("تم رصد ${interrupted.size} جولة متقطعة من الجلسة السابقة — تحقق من حالة مساحة العمل.", ToastType.INFO)
+        }
+    }
+
     LaunchedEffect(activeAgentSession.id, activeAgentSession.workspacePath) {
         refreshGitChanges(activeAgentSession.workspacePath)
         workspaceMemories = HarnessMemoryStore.loadMemories(activeAgentSession.workspacePath)
@@ -664,62 +687,53 @@ fun BuildBoxDesktopApp(
     }
 
 
-    // Background Folder Watch Mode Loop
-    val watchSignatures = remember { mutableMapOf<String, Pair<Int, Long>>() }
-    LaunchedEffect(config.watchRules, config.token) {
+    // Background Folder Watch Mode (Event-driven WatchService + debounce + push Mutex)
+    DisposableEffect(config.watchRules, config.token) {
         val activeRules = config.watchRules.filter { it.enabled }
-        if (activeRules.isEmpty() || config.token.isBlank()) return@LaunchedEffect
-        activeRules.forEach { r ->
-            if (!watchSignatures.containsKey(r.id)) {
-                watchSignatures[r.id] = client.computeDirectorySignature(File(r.localPath))
-            }
-        }
-        while (true) {
-            delay(4000L)
-            config.watchRules.filter { it.enabled }.forEach { rule ->
-                val dir = File(rule.localPath)
-                if (dir.exists()) {
-                    val sig = client.computeDirectorySignature(dir)
-                    val prev = watchSignatures[rule.id]
-                    if (prev != null && sig != prev) {
-                        watchSignatures[rule.id] = sig
-                        if (rule.autoPush) {
-                            val parts = rule.repoFullName.split("/")
-                            if (parts.size == 2) {
-                                pushToast("تم رصد تعديل في ${dir.name} — جاري الرفع التلقائي...", ToastType.INFO)
-                                scope.launch {
-                                    client.pushProject(
-                                        token = config.token,
-                                        owner = parts[0],
-                                        repo = parts[1],
-                                        branch = rule.branch,
-                                        sourcePath = dir,
-                                        outputType = if (rule.skipCi) null else rule.outputType,
-                                        isPagesOnly = false,
-                                        skipCi = rule.skipCi,
-                                        customCommitMessage = "Auto-sync via BuildBox Watch Mode",
-                                        onLog = {}
-                                    ).onSuccess {
-                                        val now = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date())
-                                        val updated = config.watchRules.map {
-                                            if (it.id == rule.id) it.copy(lastTriggeredAt = now) else it
-                                        }
-                                        config = config.copy(watchRules = updated)
-                                        client.saveConfig(config)
-                                        pushToast("تم رفع تحديث ${rule.repoFullName} تلقائياً!", ToastType.SUCCESS)
-                                    }.onFailure { err ->
-                                        pushToast("فشل الرفع التلقائي: ${err.message}", ToastType.ERROR)
+        val watchJobs = if (activeRules.isEmpty() || config.token.isBlank()) {
+            emptyList()
+        } else {
+            activeRules.map { rule ->
+                WorkspaceWatchCoordinator.startRuleWatcher(scope, rule, debounceMs = 1500L) { changedRule ->
+                    val dir = File(changedRule.localPath)
+                    if (!dir.exists()) return@startRuleWatcher
+                    if (changedRule.autoPush) {
+                        val parts = changedRule.repoFullName.split("/")
+                        if (parts.size == 2) {
+                            pushToast("تم رصد تعديل في ${dir.name} — جاري الرفع التلقائي...", ToastType.INFO)
+                            WorkspaceWatchCoordinator.withPushLock(changedRule.repoFullName, changedRule.branch) {
+                                client.pushProject(
+                                    token = config.token,
+                                    owner = parts[0],
+                                    repo = parts[1],
+                                    branch = changedRule.branch,
+                                    sourcePath = dir,
+                                    outputType = if (changedRule.skipCi) null else changedRule.outputType,
+                                    isPagesOnly = false,
+                                    skipCi = changedRule.skipCi,
+                                    customCommitMessage = "Auto-sync via BuildBox Watch Mode",
+                                    onLog = {}
+                                ).onSuccess {
+                                    val now = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date())
+                                    val updated = config.watchRules.map {
+                                        if (it.id == changedRule.id) it.copy(lastTriggeredAt = now) else it
                                     }
+                                    config = config.copy(watchRules = updated)
+                                    client.saveConfig(config)
+                                    pushToast("تم رفع تحديث ${changedRule.repoFullName} تلقائياً!", ToastType.SUCCESS)
+                                }.onFailure { err ->
+                                    pushToast("فشل الرفع التلقائي: ${err.message}", ToastType.ERROR)
                                 }
                             }
-                        } else {
-                            pushToast("تم رصد تعديل جديد في ${dir.name} (${rule.repoFullName})", ToastType.INFO)
                         }
-                    } else if (prev == null) {
-                        watchSignatures[rule.id] = sig
+                    } else {
+                        pushToast("تم رصد تعديل جديد في ${dir.name} (${changedRule.repoFullName})", ToastType.INFO)
                     }
                 }
             }
+        }
+        onDispose {
+            watchJobs.forEach { it.cancel() }
         }
     }
 

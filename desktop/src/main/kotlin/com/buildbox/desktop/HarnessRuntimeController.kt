@@ -35,18 +35,21 @@ class HarnessRuntimeController(
         eventType: String,
         detail: String,
         durationMs: Long? = null,
-        level: TraceLevel = TraceLevel.INFO
+        level: TraceLevel = TraceLevel.INFO,
+        runId: String = sess.id,
+        seq: Long = System.nanoTime()
     ) {
+        val redactedDetail = HarnessSecretRedactor.redact(detail)
         val ev = HarnessObservability.record(
             sessionId = sess.id,
             provider = sess.provider,
             transport = sess.transportMode,
             eventType = eventType,
-            detail = detail,
+            detail = redactedDetail,
             durationMs = durationMs,
             level = level
         )
-        runStore.appendEvent(sess.id, System.nanoTime(), eventType, detail)
+        runStore.appendEvent(runId, seq, eventType, redactedDetail)
         onTraceRecorded(ev)
     }
 
@@ -94,6 +97,22 @@ class HarnessRuntimeController(
         )
         HarnessEventQueue.pollNext()
 
+        val turnIdempotencyKey = "turn-${sessSnapshot.id}-${queueTask.id}"
+        if (!idempotencyRegistry.tryBegin(turnIdempotencyKey)) {
+            HarnessEventQueue.markIdle()
+            return false
+        }
+        val cliPolicy = HarnessPolicyEngine.evaluateCliExecution(
+            provider = sessSnapshot.provider,
+            workspacePath = sessSnapshot.workspacePath,
+            mode = sessSnapshot.permissionMode
+        )
+        if (cliPolicy == PolicyDecision.DENY && sessSnapshot.permissionMode != HarnessPermissionMode.SAFE_READ_ONLY) {
+            idempotencyRegistry.markFailed(turnIdempotencyKey)
+            HarnessEventQueue.markIdle()
+            return false
+        }
+
         onClearComposer()
         val turnStartMs = System.currentTimeMillis()
         val runId = "run-${sessSnapshot.id}-${turnStartMs}"
@@ -107,7 +126,7 @@ class HarnessRuntimeController(
                 providerId = sessSnapshot.provider.id,
                 status = currentRunStatus,
                 lastSeq = 0L,
-                idempotencyKey = "turn-${sessSnapshot.id}-${queueTask.id}"
+                idempotencyKey = turnIdempotencyKey
             )
         )
         val userItemId = "usr-${System.nanoTime()}"
@@ -117,8 +136,14 @@ class HarnessRuntimeController(
         val nowStr = java.time.LocalTime.now().toString().take(8)
         val autoTitle = if (sessSnapshot.items.isEmpty()) displayPrompt.take(34) else sessSnapshot.title
 
+        val compaction = if (sessSnapshot.items.size > 24) ContextCompactor.compact(sessSnapshot.items, keepRecentCount = 8) else null
+        val compactedNote = if (compaction != null && compaction.compactedSummary.isNotBlank()) {
+            "\n[Compacted Session Context | ${compaction.droppedCount} older steps]\n${compaction.compactedSummary}"
+        } else ""
+
         // KV-cache-friendly tail context: workspace status + persistent workspace memory
         val promptWithTail = cleanPrompt +
+            compactedNote +
             HarnessObservability.buildTailStatusContext(
                 session = sessSnapshot,
                 gitChangesCount = gitChangesCount,
@@ -126,7 +151,13 @@ class HarnessRuntimeController(
             ) +
             HarnessMemoryStore.buildMemoryTailContext(sessSnapshot.workspacePath)
 
-        recordTrace(sessSnapshot, "turn.start", "[${queueTask.priority.name}] ${displayPrompt.take(90)}")
+        recordTrace(
+            sessSnapshot,
+            "turn.start",
+            "[${queueTask.priority.name}] ${displayPrompt.take(90)}",
+            runId = runId,
+            seq = eventSeq.incrementAndGet()
+        )
 
         onUpdateSession(sessSnapshot.id) { s ->
             s.copy(
@@ -159,7 +190,7 @@ class HarnessRuntimeController(
                         onUpdateSession(sessSnapshot.id) { s -> s.copy(cliSessionId = ev.cliSessionId) }
                     }
                     is HarnessStreamEvent.TransportChanged -> {
-                        recordTrace(sessSnapshot, "transport.selected", ev.mode.label)
+                        recordTrace(sessSnapshot, "transport.selected", ev.mode.label, runId = runId, seq = eventSeq.incrementAndGet())
                         onUpdateSession(sessSnapshot.id) { s -> s.copy(transportMode = ev.mode) }
                     }
                     is HarnessStreamEvent.ThoughtDelta -> {
@@ -194,7 +225,7 @@ class HarnessRuntimeController(
                     is HarnessStreamEvent.ToolStarted -> {
                         val srcLabel = if (ev.detail.isNotBlank()) "${ev.toolName}: ${ev.detail.take(40)}" else ev.toolName
                         turnSources.add(srcLabel)
-                        recordTrace(sessSnapshot, "tool.start", "${ev.toolName} ${ev.detail}".trim())
+                        recordTrace(sessSnapshot, "tool.start", "${ev.toolName} ${ev.detail}".trim(), runId = runId, seq = eventSeq.incrementAndGet())
                         val toolId = "tool-${ev.callId}"
                         onUpdateSession(sessSnapshot.id) { s ->
                             val already = s.items.any { it.id == toolId }
@@ -222,7 +253,9 @@ class HarnessRuntimeController(
                             sessSnapshot,
                             "tool.end",
                             ev.callId,
-                            level = if (ev.success) TraceLevel.SUCCESS else TraceLevel.ERROR
+                            level = if (ev.success) TraceLevel.SUCCESS else TraceLevel.ERROR,
+                            runId = runId,
+                            seq = eventSeq.incrementAndGet()
                         )
                         val toolId = "tool-${ev.callId}"
                         onUpdateSession(sessSnapshot.id) { s ->
@@ -239,11 +272,11 @@ class HarnessRuntimeController(
                         }
                     }
                     is HarnessStreamEvent.UsageReported -> {
-                        recordTrace(sessSnapshot, "usage.reported", ev.summary)
+                        recordTrace(sessSnapshot, "usage.reported", ev.summary, runId = runId, seq = eventSeq.incrementAndGet())
                         onUpdateSession(sessSnapshot.id) { s -> s.copy(totalTokensText = ev.summary) }
                     }
                     is HarnessStreamEvent.ErrorNotice -> {
-                        recordTrace(sessSnapshot, "agent.notice", ev.message, level = TraceLevel.WARN)
+                        recordTrace(sessSnapshot, "agent.notice", ev.message, level = TraceLevel.WARN, runId = runId, seq = eventSeq.incrementAndGet())
                         val classified = HarnessObservability.classifyFailure(ev.message, sessSnapshot.provider)
                         onUpdateSession(sessSnapshot.id) { s ->
                             s.copy(
@@ -300,7 +333,7 @@ class HarnessRuntimeController(
             acp.onStreamEvent = ::handleHarnessEvent
             acp.onPermissionRequested = { req ->
                 scope.launch(uiDispatcher) {
-                    recordTrace(sessSnapshot, "permission.request", req.toolTitle, level = TraceLevel.WARN)
+                    recordTrace(sessSnapshot, "permission.request", req.toolTitle, level = TraceLevel.WARN, runId = runId, seq = eventSeq.incrementAndGet())
                     onUpdateSession(sessSnapshot.id) { it.copy(pendingPermission = req) }
                 }
             }
@@ -381,12 +414,16 @@ class HarnessRuntimeController(
             )
         )
         val elapsed = System.currentTimeMillis() - turnStartMs
+        if (turnSucceeded) idempotencyRegistry.markConfirmed(turnIdempotencyKey)
+        else if (!timedOut) idempotencyRegistry.markFailed(turnIdempotencyKey)
         recordTrace(
             sessSnapshot,
             "turn.end",
-            if (turnSucceeded) "completed" else "failed_or_interrupted",
+            if (turnSucceeded) "completed" else if (timedOut) "timed_out_unknown_outcome" else "failed_or_interrupted",
             durationMs = elapsed,
-            level = if (turnSucceeded) TraceLevel.SUCCESS else TraceLevel.WARN
+            level = if (turnSucceeded) TraceLevel.SUCCESS else TraceLevel.WARN,
+            runId = runId,
+            seq = eventSeq.incrementAndGet()
         )
 
         HarnessEventQueue.markIdle()

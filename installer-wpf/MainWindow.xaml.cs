@@ -390,20 +390,43 @@ namespace BuildBoxInstaller
                 ?? throw new InvalidOperationException("Embedded application payload was not found.");
 
             using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+            const int MaxEntryCount = 20000;
+            const long MaxUncompressedBytes = 2L * 1024 * 1024 * 1024;
+            if (archive.Entries.Count > MaxEntryCount)
+                throw new InvalidDataException($"Payload exceeds max entry limit ({MaxEntryCount}).");
+
+            string canonicalTarget = Path.GetFullPath(targetDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var targetInfo = new DirectoryInfo(canonicalTarget);
+            if (targetInfo.Exists && (targetInfo.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Target installation directory cannot be a symlink or junction.");
+
+            string parentDir = Path.GetDirectoryName(canonicalTarget) ?? canonicalTarget;
+            string runGuid = Guid.NewGuid().ToString("N");
+            string stagingDir = Path.Combine(parentDir, $".BuildBox.staging.{runGuid}");
+            string backupDir = Path.Combine(parentDir, $".BuildBox.backup.{runGuid}");
+            string stagingPrefix = Path.GetFullPath(stagingDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+
             int total = Math.Max(1, archive.Entries.Count);
             int done = 0;
+            long extractedBytes = 0;
             var createdFiles = new List<string>();
-            bool isFreshDir = Directory.GetFiles(targetDir).Length == 0 && Directory.GetDirectories(targetDir).Length == 0;
+            bool isFreshDir = !Directory.Exists(canonicalTarget) ||
+                (Directory.GetFiles(canonicalTarget).Length == 0 && Directory.GetDirectories(canonicalTarget).Length == 0);
+            bool swappedToTarget = false;
 
             try
             {
+                Directory.CreateDirectory(stagingDir);
                 SetProgress(10, $"Extracting files (0 / {total})...");
                 foreach (var entry in archive.Entries)
                 {
                     ct.ThrowIfCancellationRequested();
-                    string destPath = Path.GetFullPath(Path.Combine(targetDir, entry.FullName));
-                    if (!destPath.StartsWith(Path.GetFullPath(targetDir), StringComparison.OrdinalIgnoreCase))
-                        continue;
+                    string rawRel = entry.FullName.Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar);
+                    if (string.IsNullOrWhiteSpace(rawRel)) continue;
+
+                    string destPath = Path.GetFullPath(Path.Combine(stagingDir, rawRel));
+                    if (!destPath.StartsWith(stagingPrefix, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException($"Blocked unsafe archive entry path: {entry.FullName}");
 
                     if (string.IsNullOrEmpty(entry.Name))
                     {
@@ -411,32 +434,61 @@ namespace BuildBoxInstaller
                     }
                     else
                     {
+                        extractedBytes += Math.Max(0, entry.Length);
+                        if (extractedBytes > MaxUncompressedBytes)
+                            throw new InvalidDataException("Payload exceeds maximum allowed uncompressed size (2 GB).");
                         Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
-                        entry.ExtractToFile(destPath, overwrite: true);
-                        createdFiles.Add(destPath);
+                        using var entryStream = entry.Open();
+                        using var outFs = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None);
+                        byte[] buf = new byte[81920];
+                        int read;
+                        long entryWritten = 0;
+                        while ((read = entryStream.Read(buf, 0, buf.Length)) > 0)
+                        {
+                            ct.ThrowIfCancellationRequested();
+                            entryWritten += read;
+                            if (entryWritten > 512L * 1024 * 1024)
+                                throw new InvalidDataException($"Archive entry exceeds per-file limit: {entry.FullName}");
+                            outFs.Write(buf, 0, read);
+                        }
                     }
 
                     done++;
                     if (done % 5 == 0 || done == total)
                     {
-                        int pct = 10 + (int)(done * 72.0 / total);
-                        SetProgress(pct, $"Copying files ({done} / {total})...");
+                        int pct = 10 + (int)(done * 70.0 / total);
+                        SetProgress(pct, $"Extracting files ({done} / {total})...");
                     }
                 }
 
-                string appExe = Path.Combine(targetDir, "BuildBox.exe");
-                if (!File.Exists(appExe))
-                    throw new FileNotFoundException("Could not verify BuildBox.exe after extraction.", appExe);
+                string stagedAppExe = Path.Combine(stagingDir, "BuildBox.exe");
+                if (!File.Exists(stagedAppExe))
+                    throw new FileNotFoundException("Could not verify BuildBox.exe after extraction.", stagedAppExe);
 
-                SetProgress(86, "Installing uninstaller...");
+                SetProgress(84, "Installing uninstaller...");
                 string selfExe = Process.GetCurrentProcess().MainModule?.FileName ?? Environment.ProcessPath ?? "";
-                string uninstallExe = Path.Combine(targetDir, "Uninstall.exe");
+                string stagedUninstallExe = Path.Combine(stagingDir, "Uninstall.exe");
                 if (!string.IsNullOrEmpty(selfExe) && File.Exists(selfExe) &&
-                    !string.Equals(Path.GetFullPath(selfExe), Path.GetFullPath(uninstallExe), StringComparison.OrdinalIgnoreCase))
+                    !string.Equals(Path.GetFullPath(selfExe), Path.GetFullPath(stagedUninstallExe), StringComparison.OrdinalIgnoreCase))
                 {
-                    File.Copy(selfExe, uninstallExe, overwrite: true);
-                    createdFiles.Add(uninstallExe);
+                    File.Copy(selfExe, stagedUninstallExe, overwrite: true);
                 }
+
+                SetProgress(88, "Applying staged installation...");
+                if (!isFreshDir && Directory.Exists(canonicalTarget))
+                {
+                    Directory.Move(canonicalTarget, backupDir);
+                }
+                else if (Directory.Exists(canonicalTarget))
+                {
+                    Directory.Delete(canonicalTarget, recursive: false);
+                }
+                Directory.Move(stagingDir, canonicalTarget);
+                swappedToTarget = true;
+
+                string appExe = Path.Combine(canonicalTarget, "BuildBox.exe");
+                string uninstallExe = Path.Combine(canonicalTarget, "Uninstall.exe");
+                createdFiles.Add(appExe);
 
                 SetProgress(92, "Creating shortcuts...");
                 if (addDesktop)
@@ -479,16 +531,19 @@ namespace BuildBoxInstaller
                 Log("Installation completed successfully.");
                 try { File.WriteAllText(Path.Combine(targetDir, "install.log"), _logBuilder.ToString(), Encoding.UTF8); } catch { }
             }
+                try { if (Directory.Exists(backupDir)) Directory.Delete(backupDir, recursive: true); } catch { }
+            }
             catch (Exception ex)
             {
                 Log($"Installation aborted/failed: {ex.Message}. Rolling back...");
-                foreach (var file in createdFiles)
+                try { if (Directory.Exists(stagingDir)) Directory.Delete(stagingDir, recursive: true); } catch { }
+                if (swappedToTarget)
                 {
-                    try { if (File.Exists(file)) File.Delete(file); } catch { }
-                }
-                if (isFreshDir)
-                {
-                    try { if (Directory.Exists(targetDir)) Directory.Delete(targetDir, recursive: true); } catch { }
+                    try { if (Directory.Exists(canonicalTarget)) Directory.Delete(canonicalTarget, recursive: true); } catch { }
+                    if (!isFreshDir && Directory.Exists(backupDir))
+                    {
+                        try { Directory.Move(backupDir, canonicalTarget); } catch { }
+                    }
                 }
                 throw;
             }

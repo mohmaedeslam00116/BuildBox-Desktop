@@ -53,8 +53,18 @@ object HarnessMemoryStore {
 
     fun addMemory(workspacePath: String, summary: String, source: String = "user"): HarnessMemoryEntry? {
         if (!isMemoryEnabled) return null
-        val clean = summary.trim().take(300)
-        if (clean.isBlank()) return null
+        val redacted = HarnessSecretRedactor.redact(summary).trim().take(300)
+        if (redacted.isBlank()) return null
+        val trust = if (source == "user") ContextTrustLevel.USER_STATED else ContextTrustLevel.UNTRUSTED_EXTERNAL
+        val guardItem = TieredMemoryItem(
+            id = "check",
+            tier = MemoryTier.SEMANTIC,
+            trustLevel = trust,
+            source = source,
+            content = redacted
+        )
+        if (!MemoryPoisoningGuard.isSafeToPersist(guardItem)) return null
+        val clean = redacted
         val scope = normalizeScope(workspacePath).ifBlank { "global" }
         val entry = HarnessMemoryEntry(
             id = "mem-${System.nanoTime()}",
@@ -134,7 +144,26 @@ object HarnessMemoryStore {
                     put("createdAt", e.createdAt)
                 })
             }
-            memoryFile.writeText(arr.toString(2), Charsets.UTF_8)
+            val tmp = File(memoryFile.parentFile, ".${memoryFile.name}.${System.nanoTime()}.tmp")
+            try {
+                tmp.writeText(arr.toString(2), Charsets.UTF_8)
+                try {
+                    java.nio.file.Files.move(
+                        tmp.toPath(),
+                        memoryFile.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE
+                    )
+                } catch (_: Exception) {
+                    java.nio.file.Files.move(
+                        tmp.toPath(),
+                        memoryFile.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                    )
+                }
+            } finally {
+                if (tmp.exists()) tmp.delete()
+            }
         }
     }
 }

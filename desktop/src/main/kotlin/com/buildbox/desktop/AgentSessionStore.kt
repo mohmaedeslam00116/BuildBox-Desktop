@@ -106,40 +106,39 @@ object AgentSessionStore {
             sessions.take(25).forEach { s ->
                 val itemsArr = JSONArray()
                 s.items.takeLast(80).forEach { item ->
+                    // Never persist private chain-of-thought to disk
+                    if (item is AgentTimelineItem.ThoughtItem) return@forEach
                     val o = JSONObject().apply { put("id", item.id) }
                     when (item) {
                         is AgentTimelineItem.UserPromptItem -> {
                             o.put("kind", "user")
-                            o.put("text", item.text)
+                            o.put("text", HarnessSecretRedactor.redact(item.text))
                             o.put("timestamp", item.timestamp)
                             o.put("provider", item.provider.name)
                             o.put("workspacePath", item.workspacePath)
                         }
-                        is AgentTimelineItem.ThoughtItem -> {
-                            o.put("kind", "thought")
-                            o.put("text", item.text.take(4000))
-                        }
+                        is AgentTimelineItem.ThoughtItem -> Unit
                         is AgentTimelineItem.AgentMessageItem -> {
                             o.put("kind", "agent")
-                            o.put("text", item.text.take(16000))
+                            o.put("text", HarnessSecretRedactor.redact(item.text.take(16000)))
                             o.put("provider", item.provider.name)
                             o.put("model", item.model)
                             o.put("tokensSummary", item.tokensSummary)
                             o.put("feedback", item.feedback.name)
-                            o.put("feedbackNote", item.feedbackNote)
+                            o.put("feedbackNote", HarnessSecretRedactor.redact(item.feedbackNote))
                             o.put("sources", JSONArray(item.sources.take(12)))
                         }
                         is AgentTimelineItem.ToolCallItem -> {
                             o.put("kind", "tool")
                             o.put("toolName", item.toolName)
-                            o.put("detail", item.detail)
-                            o.put("outputPreview", item.outputPreview.take(1500))
+                            o.put("detail", HarnessSecretRedactor.redact(item.detail))
+                            o.put("outputPreview", HarnessSecretRedactor.redact(item.outputPreview.take(1500)))
                             o.put("status", if (item.status == ToolCallStatus.RUNNING) ToolCallStatus.FAILED.name else item.status.name)
                         }
                         is AgentTimelineItem.SystemNoticeItem -> {
                             o.put("kind", "notice")
                             o.put("title", item.title)
-                            o.put("detail", item.detail)
+                            o.put("detail", HarnessSecretRedactor.redact(item.detail))
                             o.put("isError", item.isError)
                             o.put("nextStepHint", item.nextStepHint)
                             o.put("recoveryAction", item.recoveryAction.name)
@@ -163,7 +162,26 @@ object AgentSessionStore {
                     put("updatedAt", s.updatedAt)
                 })
             }
-            sessionsFile.writeText(arr.toString(2), Charsets.UTF_8)
+            val tmp = File(sessionsFile.parentFile, ".${sessionsFile.name}.${System.nanoTime()}.tmp")
+            try {
+                tmp.writeText(arr.toString(2), Charsets.UTF_8)
+                try {
+                    java.nio.file.Files.move(
+                        tmp.toPath(),
+                        sessionsFile.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE
+                    )
+                } catch (_: Exception) {
+                    java.nio.file.Files.move(
+                        tmp.toPath(),
+                        sessionsFile.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                    )
+                }
+            } finally {
+                if (tmp.exists()) tmp.delete()
+            }
         }
     }
 

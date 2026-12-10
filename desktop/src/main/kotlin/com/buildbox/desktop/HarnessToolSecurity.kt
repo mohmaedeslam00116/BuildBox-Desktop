@@ -264,6 +264,45 @@ object HarnessPolicyEngine {
         SecurityAuditLog.record(toolName, target, riskTier, decision, "Evaluated under ${mode.name}")
         return decision
     }
+
+    fun mapAcpKindToRiskTier(toolKind: String, toolTitle: String = ""): ToolRiskTier {
+        val kind = toolKind.trim().lowercase()
+        val title = toolTitle.trim().lowercase()
+        return when {
+            kind in setOf("read", "search", "grep", "list", "glob", "view", "fetch_readonly") -> ToolRiskTier.R0_OBSERVE
+            kind in setOf("edit", "write", "create", "patch", "move") -> ToolRiskTier.R1_REVERSIBLE_LOCAL
+            kind in setOf("execute", "terminal", "shell", "command", "bash", "powershell") -> ToolRiskTier.R2_EXECUTE_OR_BROAD
+            kind in setOf("delete", "remove", "network", "http", "deploy", "publish", "push") -> ToolRiskTier.R3_EXTERNAL_OR_DESTRUCTIVE
+            title.contains("delete") || title.contains("push") || title.contains("deploy") -> ToolRiskTier.R3_EXTERNAL_OR_DESTRUCTIVE
+            title.contains("exec") || title.contains("shell") || title.contains("command") -> ToolRiskTier.R2_EXECUTE_OR_BROAD
+            // Fail-closed: unknown tool kinds default to R2 (require approval / deny in safe mode)
+            else -> ToolRiskTier.R2_EXECUTE_OR_BROAD
+        }
+    }
+
+    fun evaluateAcpPermission(
+        toolTitle: String,
+        toolKind: String,
+        target: String,
+        mode: HarnessPermissionMode
+    ): PolicyDecision {
+        val tier = mapAcpKindToRiskTier(toolKind, toolTitle)
+        return evaluate("acp/$toolKind", target.ifBlank { toolTitle }, tier, mode)
+    }
+
+    fun evaluateCliExecution(
+        provider: CliProvider,
+        workspacePath: String,
+        mode: HarnessPermissionMode
+    ): PolicyDecision {
+        val tier = when (mode) {
+            HarnessPermissionMode.SAFE_READ_ONLY -> ToolRiskTier.R0_OBSERVE
+            HarnessPermissionMode.WORKSPACE_AUTO -> ToolRiskTier.R1_REVERSIBLE_LOCAL
+            HarnessPermissionMode.FULL_BYPASS -> ToolRiskTier.R2_EXECUTE_OR_BROAD
+        }
+        return evaluate("cli/${provider.binaryName}", workspacePath.ifBlank { "no-workspace" }, tier, mode)
+    }
+
 }
 
 data class AtomicWriteReceipt(
@@ -399,5 +438,29 @@ object UntrustedContentGuard {
 
     fun containsPotentialSecret(text: String): Boolean {
         return HarnessSecretRedactor.redact(text) != text
+    }
+}
+
+
+object SecretExclusionRules {
+    private val sensitiveExtensions = setOf("pem", "key", "p12", "pfx", "jks", "keystore", "dpapi")
+    private val sensitiveFileNames = setOf(
+        ".env", ".env.local", ".env.production", ".env.development",
+        "credentials.json", "secrets.json", ".npmrc", ".pypirc",
+        "id_rsa", "id_ed25519", "id_ecdsa", "token.dpapi", "config.json"
+    )
+    private val sensitiveDirNames = setOf(".ssh", ".aws", ".gnupg", ".buildbox", ".buildbox-desktop")
+
+    fun isSensitiveUploadPath(relativePath: String): Boolean {
+        val norm = relativePath.replace('\\', '/').trimStart('/').lowercase()
+        if (norm.isBlank()) return true
+        val parts = norm.split('/')
+        if (parts.any { it == ".." || it == "." }) return true
+        if (parts.any { it in sensitiveDirNames }) return true
+        val fileName = parts.lastOrNull().orEmpty()
+        if (fileName in sensitiveFileNames || fileName.startsWith(".env.")) return true
+        val ext = fileName.substringAfterLast('.', "")
+        if (ext in sensitiveExtensions) return true
+        return false
     }
 }

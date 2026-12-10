@@ -1,5 +1,6 @@
 package com.buildbox.desktop
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -185,19 +186,47 @@ object CliHarnessRunner {
         }
     }
 
+    private fun destroyProcessTree(proc: Process) {
+        runCatching { proc.descendants().forEach { it.destroyForcibly() } }
+        runCatching { proc.destroyForcibly() }
+    }
+
     private fun runQuickCommand(executablePath: String, args: List<String>, timeoutSeconds: Long): String? {
+        var proc: Process? = null
         return try {
             val cmd = wrapCommandForPlatform(executablePath, args)
             val pb = ProcessBuilder(cmd).redirectErrorStream(true)
             pb.environment()["NO_COLOR"] = "1"
             pb.environment()["FORCE_COLOR"] = "0"
-            val proc = pb.start()
-            val text = proc.inputStream.bufferedReader(Charsets.UTF_8).readText()
-            if (proc.waitFor(timeoutSeconds, TimeUnit.SECONDS)) text else {
-                proc.destroyForcibly()
+            proc = pb.start()
+            val outBuilder = StringBuilder()
+            val readerThread = Thread {
+                runCatching {
+                    proc.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                        val buf = CharArray(4096)
+                        while (outBuilder.length < 256 * 1024) {
+                            val n = reader.read(buf)
+                            if (n <= 0) break
+                            val remaining = (256 * 1024) - outBuilder.length
+                            outBuilder.append(buf, 0, minOf(n, remaining))
+                        }
+                    }
+                }
+            }.apply {
+                isDaemon = true
+                start()
+            }
+            val finished = proc.waitFor(timeoutSeconds, TimeUnit.SECONDS)
+            if (!finished) {
+                destroyProcessTree(proc)
+                readerThread.join(500)
                 null
+            } else {
+                readerThread.join(1000)
+                outBuilder.toString()
             }
         } catch (_: Exception) {
+            proc?.let(::destroyProcessTree)
             null
         }
     }
@@ -359,10 +388,12 @@ object CliHarnessRunner {
         workspacePath: String,
         continueSession: Boolean,
         cliSessionId: String?,
+        timeoutMs: Long = 900_000L,
         onProcessStarted: (Process) -> Unit,
         onEvent: (HarnessStreamEvent) -> Unit
     ): Result<Int> = withContext(Dispatchers.IO) {
-        runCatching {
+        var process: Process? = null
+        try {
             val args = buildInvocationArgs(
                 provider = provider,
                 prompt = prompt,
@@ -384,24 +415,59 @@ object CliHarnessRunner {
             pb.environment()["FORCE_COLOR"] = "0"
             pb.environment()["PYTHONIOENCODING"] = "utf-8"
 
-            val process = pb.start()
-            onProcessStarted(process)
+            val startedProc = pb.start()
+            process = startedProc
+            onProcessStarted(startedProc)
 
+            val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.coerceAtLeast(10_000L))
             val ansiRegex = Regex("\u001B\\[[;\\d]*[ -/]*[@-~]")
-            BufferedReader(InputStreamReader(process.inputStream, Charsets.UTF_8)).use { reader ->
-                while (true) {
-                    val rawLine = reader.readLine() ?: break
-                    val line = ansiRegex.replace(rawLine, "").trimEnd()
-                    if (line.isBlank()) continue
-                    parseNdjsonOrTextLine(provider, line, onEvent)
+            var timedOut = false
+            val readerThread = Thread {
+                runCatching {
+                    BufferedReader(InputStreamReader(startedProc.inputStream, Charsets.UTF_8)).use { reader ->
+                        while (!Thread.currentThread().isInterrupted) {
+                            val rawLine = reader.readLine() ?: break
+                            if (rawLine.length > 512 * 1024) {
+                                onEvent(HarnessStreamEvent.ErrorNotice("تم اقتصاص سطر مخرجات ضخم يتجاوز 512 KB."))
+                                continue
+                            }
+                            val line = ansiRegex.replace(rawLine, "").trimEnd()
+                            if (line.isBlank()) continue
+                            parseNdjsonOrTextLine(provider, line, onEvent)
+                        }
+                    }
                 }
+            }.apply {
+                isDaemon = true
+                start()
             }
 
-            val exitCode = process.waitFor()
+            while (startedProc.isAlive) {
+                val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNs - System.nanoTime())
+                if (remainingMs <= 0L) {
+                    timedOut = true
+                    destroyProcessTree(startedProc)
+                    break
+                }
+                startedProc.waitFor(minOf(remainingMs, 250L), TimeUnit.MILLISECONDS)
+            }
+            readerThread.join(1500)
+            if (timedOut) {
+                onEvent(HarnessStreamEvent.ErrorNotice("انتهت مهلة تنفيذ ${provider.shortLabel} وتم إنهاء شجرة العمليات."))
+                return@withContext Result.failure(IllegalStateException("CLI execution timed out after ${timeoutMs / 1000}s"))
+            }
+
+            val exitCode = startedProc.exitValue()
             if (exitCode != 0) {
                 onEvent(HarnessStreamEvent.ErrorNotice("انتهى تنفيذ ${provider.shortLabel} برمز خروج $exitCode"))
             }
-            exitCode
+            Result.success(exitCode)
+        } catch (ce: CancellationException) {
+            process?.let(::destroyProcessTree)
+            throw ce
+        } catch (t: Throwable) {
+            process?.let(::destroyProcessTree)
+            Result.failure(t)
         }
     }
 
@@ -563,7 +629,7 @@ object CliHarnessRunner {
                 val errMsg = obj.optJSONObject("error")?.optString("message", "")
                     ?.ifBlank { obj.optString("message", obj.toString()) }
                     ?: obj.optString("message", trimmed)
-                onEvent(HarnessStreamEvent.ErrorNotice(errMsg))
+                onEvent(HarnessStreamEvent.ErrorNotice(HarnessSecretRedactor.redact(errMsg)))
             }
 
             else -> {
