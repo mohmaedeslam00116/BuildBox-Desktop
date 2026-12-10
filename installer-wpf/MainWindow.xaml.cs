@@ -530,7 +530,6 @@ namespace BuildBoxInstaller
 
                 Log("Installation completed successfully.");
                 try { File.WriteAllText(Path.Combine(targetDir, "install.log"), _logBuilder.ToString(), Encoding.UTF8); } catch { }
-            }
                 try { if (Directory.Exists(backupDir)) Directory.Delete(backupDir, recursive: true); } catch { }
             }
             catch (Exception ex)
