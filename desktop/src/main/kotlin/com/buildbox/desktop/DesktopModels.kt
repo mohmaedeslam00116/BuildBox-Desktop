@@ -3,21 +3,28 @@ package com.buildbox.desktop
 import androidx.compose.ui.graphics.Color
 
 /**
- * Obsidian Developer Workbench Palette (BuildBox Desktop Design System)
+ * Antigravity Ultra-Minimal Dark Palette (BuildBox Desktop Design System)
  */
 object DesktopColors {
-    val Background = Color(0xFF09090B)
-    val Surface = Color(0xFF111114)
-    val SurfaceVariant = Color(0xFF18181D)
-    val Border = Color(0xFF242429)
+    val Background = Color(0xFF000000)
+    val SidebarBg = Color(0xFF09090C)
+    val Surface = Color(0xFF0F0F13)
+    val SurfaceVariant = Color(0xFF17171D)
+    val ComposerSurface = Color(0xFF121217)
+    val Border = Color(0xFF222229)
+    val BorderSubtle = Color(0xFF1A1A20)
 
-    // Primary off-white CTA & technical ice-blue accents
+    // Antigravity off-white primary CTA & cool blue selection accents
     val Primary = Color(0xFFF4F4F5)
     val OnPrimary = Color(0xFF09090B)
-    val BrandIndigo = Color(0xFF3B82F6)
+    val BrandIndigo = Color(0xFF2563EB)
     val BrandIndigoLight = Color(0xFF60A5FA)
     val BrandTeal = Color(0xFF3B82F6)
     val BrandTealLight = Color(0xFF93C5FD)
+
+    val SelectedCardBg = Color(0xFF0C1628)
+    val SelectedCardBorder = Color(0xFF2563EB)
+    val UpdatePillBlue = Color(0xFF2563EB)
 
     val TextPrimary = Color(0xFFF4F4F5)
     val TextSecondary = Color(0xFFA1A1AA)
@@ -35,12 +42,30 @@ object DesktopColors {
 }
 
 enum class DesktopTab(val title: String, val shortcut: String) {
-    HOME("استوديو البناء", "1"),
+    HOME("مساحة العمل", "1"),
     UPDATE_PROJECT("تحديث مشروع", "2"),
-    REPOS("المشاريع", "3"),
-    RUNS("السجلات والبناء", "4"),
-    PAGES("المواقع (Pages)", "5"),
-    SETTINGS("الإعدادات", "6")
+    TEMPLATES("القوالب", "3"),
+    AUTOMATIONS("الأتمتة", "4"),
+    REPOS("المشاريع", "5"),
+    RUNS("السجلات والبناء", "6"),
+    RELEASES("الإصدارات", "7"),
+    SECRETS("الأسرار والتوقيع", "8"),
+    PAGES("المواقع (Pages)", "9"),
+    SETTINGS("الإعدادات", "0")
+}
+
+enum class InterfaceLayoutMode(
+    val title: String,
+    val subtitle: String
+) {
+    QUICK_WORKSPACE(
+        title = "الوضع السريع (Antigravity)",
+        subtitle = "مساحة عمل هادئة مع شريط أوامر عائم بالأسفل لرفع وبناء المشاريع بسرعة."
+    ),
+    FULL_STUDIO(
+        title = "وضع الاستوديو المتقدم",
+        subtitle = "الواجهة الكاملة للمطورين: نماذج منقسمة، طرفية مباشرة، وتحكم كامل."
+    )
 }
 
 enum class BuildOutputType(
@@ -55,7 +80,7 @@ enum class BuildOutputType(
     ),
     APK_RELEASE(
         label = "Release APK",
-        subtitle = "موقّع للنشر",
+        subtitle = "جاهز للنشر",
         workflowFileName = "build-android-release.yml"
     ),
     WINDOWS_APP(
@@ -129,12 +154,62 @@ data class PagesStatus(
     val status: String?
 )
 
+data class StarterTemplate(
+    val id: String,
+    val name: String,
+    val subtitle: String,
+    val frameworkTag: String,
+    val outputType: BuildOutputType,
+    val isWeb: Boolean = false
+)
+
+data class ReleaseAssetItem(
+    val id: Long,
+    val name: String,
+    val sizeBytes: Long,
+    val downloadCount: Int,
+    val downloadUrl: String
+)
+
+data class GitHubReleaseItem(
+    val id: Long,
+    val tagName: String,
+    val name: String,
+    val body: String,
+    val htmlUrl: String,
+    val publishedAt: String,
+    val isDraft: Boolean,
+    val isPrerelease: Boolean,
+    val assets: List<ReleaseAssetItem> = emptyList()
+)
+
+data class RepoSecretItem(
+    val name: String,
+    val updatedAt: String
+)
+
+data class WatchRule(
+    val id: String,
+    val repoFullName: String,
+    val branch: String,
+    val localPath: String,
+    val outputType: BuildOutputType,
+    val skipCi: Boolean = false,
+    val autoPush: Boolean = false,
+    val enabled: Boolean = true,
+    val lastTriggeredAt: String = "",
+    val pendingChangesCount: Int = 0
+)
+
 data class DesktopConfig(
     val token: String = "",
     val oauthClientId: String = "",
     val lastRepoFullName: String = "",
     val downloadsDir: String = "",
-    val lastSeenVersion: String = ""
+    val lastSeenVersion: String = "",
+    val layoutMode: InterfaceLayoutMode = InterfaceLayoutMode.QUICK_WORKSPACE,
+    val autoDownloadArtifacts: Boolean = false,
+    val watchRules: List<WatchRule> = emptyList()
 )
 
 data class WhatsNewHighlight(
@@ -145,20 +220,20 @@ data class WhatsNewHighlight(
 object WhatsNewCatalog {
     val highlights = listOf(
         WhatsNewHighlight(
-            title = "تصميم Obsidian Workbench الاحترافي",
-            description = "واجهة سطح مكتب عالية الكثافة بأسلوب بيئات التطوير الحديثة: شريط علوي مع لوحة أوامر Ctrl+K، شريط جانبي مدمج، وشريط حالة سفلي."
+            title = "تصميم Antigravity الجديد كلياً",
+            description = "خلفية سوداء عميقة، شريط جانبي بشجرة المشاريع، شريط أوامر عائم بالأسفل، ونافذة إعدادات منبثقة مع وضعين للواجهة (السريع / الاستوديو المتقدم)."
         ),
         WhatsNewHighlight(
-            title = "عروض منقسمة (Split-Pane) في كل الشاشات",
-            description = "استوديو بناء منقسم، مستكشف مشاريع Master-Detail، عارض سجلات طرفي مع محلل أخطاء عربي مدمج، ومفتش نشر GitHub Pages."
+            title = "الأتمتة ومراقبة المجلدات (Watch Mode)",
+            description = "راقب مجلد مشروعك محلياً ليتم رصد التعديلات تلقائياً مع خيار الرفع والبناء الفوري أو التنبيه الفوري."
         ),
         WhatsNewHighlight(
-            title = "نافذة ما الجديد بعد التحديث",
-            description = "عرض تلقائي لأهم المزايا وملاحظات الإصدار فور تشغيل التطبيق بعد كل تحديث، مع إمكانية مراجعتها لاحقاً من الإعدادات."
+            title = "مدير الأسرار ومفاتيح التوقيع (Keystore)",
+            description = "أنشئ ملف keystore.jks محلياً وارفع أسرار التوقيع مشفرة مباشرة إلى GitHub Actions لإصدارات Release APK."
         ),
         WhatsNewHighlight(
-            title = "السحب والإفلات والفحص التلقائي للمشاريع",
-            description = "اسحب مجلد المشروع أو ملف ZIP وأفلته داخل النافذة لاكتشاف نوع المشروع (Android / Flutter / Compose / Web) وتوليد سير العمل تلقائياً."
+            title = "إدارة الإصدارات ورموز QR والتنزيل التلقائي",
+            description = "استعرض الإصدارات، أنشئ ملاحظات الإصدار، حمّل المخرجات تلقائياً عند نجاح البناء، وامسح رمز QR لتثبيت الـ APK على هاتفك فوراً."
         )
     )
 }

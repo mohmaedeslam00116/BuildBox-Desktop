@@ -269,6 +269,8 @@ fun BuildBoxDesktopApp(
     var whatsNewRelease by remember { mutableStateOf<AppReleaseInfo?>(null) }
     var isLoadingWhatsNew by remember { mutableStateOf(false) }
     var showCommandPalette by remember { mutableStateOf(false) }
+    var showSettingsModal by remember { mutableStateOf(false) }
+    var expandedSidebarRepo by remember { mutableStateOf<String?>(null) }
 
     var profile by remember { mutableStateOf<UserProfile?>(null) }
     var repos by remember { mutableStateOf<List<RepoItem>>(emptyList()) }
@@ -440,6 +442,66 @@ fun BuildBoxDesktopApp(
         }
     }
 
+
+    // Background Folder Watch Mode Loop
+    val watchSignatures = remember { mutableMapOf<String, Pair<Int, Long>>() }
+    LaunchedEffect(config.watchRules, config.token) {
+        val activeRules = config.watchRules.filter { it.enabled }
+        if (activeRules.isEmpty() || config.token.isBlank()) return@LaunchedEffect
+        activeRules.forEach { r ->
+            if (!watchSignatures.containsKey(r.id)) {
+                watchSignatures[r.id] = client.computeDirectorySignature(File(r.localPath))
+            }
+        }
+        while (true) {
+            delay(4000L)
+            config.watchRules.filter { it.enabled }.forEach { rule ->
+                val dir = File(rule.localPath)
+                if (dir.exists()) {
+                    val sig = client.computeDirectorySignature(dir)
+                    val prev = watchSignatures[rule.id]
+                    if (prev != null && sig != prev) {
+                        watchSignatures[rule.id] = sig
+                        if (rule.autoPush) {
+                            val parts = rule.repoFullName.split("/")
+                            if (parts.size == 2) {
+                                pushToast("تم رصد تعديل في ${dir.name} — جاري الرفع التلقائي...", ToastType.INFO)
+                                scope.launch {
+                                    client.pushProject(
+                                        token = config.token,
+                                        owner = parts[0],
+                                        repo = parts[1],
+                                        branch = rule.branch,
+                                        sourcePath = dir,
+                                        outputType = if (rule.skipCi) null else rule.outputType,
+                                        isPagesOnly = false,
+                                        skipCi = rule.skipCi,
+                                        customCommitMessage = "Auto-sync via BuildBox Watch Mode",
+                                        onLog = {}
+                                    ).onSuccess {
+                                        val now = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date())
+                                        val updated = config.watchRules.map {
+                                            if (it.id == rule.id) it.copy(lastTriggeredAt = now) else it
+                                        }
+                                        config = config.copy(watchRules = updated)
+                                        client.saveConfig(config)
+                                        pushToast("تم رفع تحديث ${rule.repoFullName} تلقائياً!", ToastType.SUCCESS)
+                                    }.onFailure { err ->
+                                        pushToast("فشل الرفع التلقائي: ${err.message}", ToastType.ERROR)
+                                    }
+                                }
+                            }
+                        } else {
+                            pushToast("تم رصد تعديل جديد في ${dir.name} (${rule.repoFullName})", ToastType.INFO)
+                        }
+                    } else if (prev == null) {
+                        watchSignatures[rule.id] = sig
+                    }
+                }
+            }
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize().background(DesktopColors.Background)) {
         Column(modifier = Modifier.fillMaxSize()) {
             // 1. Native Windows Obsidian Titlebar (38dp)
@@ -558,24 +620,28 @@ fun BuildBoxDesktopApp(
                                     )
                                 }
                                 availableUpdate?.let { rel ->
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    Surface(
+                                        color = DesktopColors.UpdatePillBlue,
+                                        shape = RoundedCornerShape(999.dp),
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
+                                            .clip(RoundedCornerShape(999.dp))
                                             .pointerHoverIcon(PointerIcon.Hand)
                                             .clickable { showUpdateModal = true }
-                                            .padding(horizontal = 4.dp, vertical = 2.dp)
                                     ) {
-                                        Icon(Icons.Default.SystemUpdate, null, tint = DesktopColors.BrandIndigoLight, modifier = Modifier.size(13.dp))
-                                        Text(
-                                            rel.tagName,
-                                            color = DesktopColors.BrandIndigoLight,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 11.sp
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                        ) {
+                                            Icon(Icons.Default.SystemUpdateAlt, null, tint = Color.White, modifier = Modifier.size(12.dp))
+                                            Text(
+                                                "تحديث ${rel.tagName}",
+                                                color = Color.White,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
                                     }
-                                    Text("|", color = DesktopColors.Border, fontSize = 12.sp)
                                 }
                                 profile?.let { p ->
                                     Row(
@@ -589,7 +655,7 @@ fun BuildBoxDesktopApp(
                                                 .background(DesktopColors.SuccessGreen)
                                         )
                                         Text(
-                                            "@${p.login}",
+                                            "\u200E@${p.login}",
                                             color = DesktopColors.TextSecondary,
                                             fontFamily = FontFamily.Monospace,
                                             fontSize = 11.sp
@@ -702,161 +768,271 @@ fun BuildBoxDesktopApp(
                     )
                 } else {
                     Row(modifier = Modifier.fillMaxSize()) {
-                        // 216dp Right-Side RTL Navigation Sidebar
+                        // Antigravity Project-Tree Sidebar (248dp)
                         Column(
                             modifier = Modifier
-                                .width(216.dp)
+                                .width(248.dp)
                                 .fillMaxHeight()
-                                .background(DesktopColors.Surface)
-                                .padding(8.dp),
+                                .background(DesktopColors.SidebarBg)
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                // Active Workspace Switcher
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                // + New Build / Project Pill Button
                                 Surface(
-                                    color = DesktopColors.SurfaceVariant.copy(alpha = 0.7f),
-                                    shape = RoundedCornerShape(6.dp),
+                                    color = DesktopColors.SurfaceVariant.copy(alpha = 0.75f),
+                                    shape = RoundedCornerShape(10.dp),
                                     border = BorderStroke(1.dp, DesktopColors.Border),
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
                                         .pointerHoverIcon(PointerIcon.Hand)
-                                        .clickable { showCommandPalette = true }
+                                        .clickable { selectedTab = DesktopTab.HOME }
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(8.dp),
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = selectedRepo?.name ?: "اختر مستودعاً",
-                                                color = DesktopColors.TextPrimary,
-                                                fontFamily = FontFamily.Monospace,
-                                                fontSize = 12.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = selectedRepo?.let {
-                                                    "${if (it.isPrivate) "Private" else "Public"} · ${it.defaultBranch}"
-                                                } ?: "${repos.size} مستودع متاح",
-                                                color = DesktopColors.TextSecondary,
-                                                fontSize = 11.sp,
-                                                maxLines = 1
-                                            )
-                                        }
-                                        Icon(
-                                            Icons.Default.UnfoldMore,
-                                            contentDescription = null,
-                                            tint = DesktopColors.TextSecondary,
-                                            modifier = Modifier.size(16.dp)
+                                        Icon(Icons.Default.Add, null, tint = DesktopColors.TextPrimary, modifier = Modifier.size(16.dp))
+                                        Text(
+                                            "مشروع / بناء جديد",
+                                            color = DesktopColors.TextPrimary,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Medium
                                         )
                                     }
                                 }
 
-                                // Primary Navigation
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    val navItems = listOf(
-                                        DesktopTab.HOME to Icons.Default.Bolt,
-                                        DesktopTab.UPDATE_PROJECT to Icons.Default.DriveFolderUpload,
-                                        DesktopTab.REPOS to Icons.Default.FolderCopy,
-                                        DesktopTab.RUNS to Icons.Default.Terminal,
-                                        DesktopTab.PAGES to Icons.Default.Public,
-                                        DesktopTab.SETTINGS to Icons.Default.Settings
+                                // Top Workspace Tools
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    val activeWatchCount = config.watchRules.count { it.enabled }
+                                    val toolItems = listOf(
+                                        Triple(DesktopTab.AUTOMATIONS, Icons.Default.Visibility, if (activeWatchCount > 0) activeWatchCount.toString() else null),
+                                        Triple(DesktopTab.TEMPLATES, Icons.Default.AutoAwesome, null),
+                                        Triple(DesktopTab.UPDATE_PROJECT, Icons.Default.DriveFolderUpload, null),
+                                        Triple(DesktopTab.RELEASES, Icons.Default.NewReleases, null),
+                                        Triple(DesktopTab.SECRETS, Icons.Default.Key, null),
+                                        Triple(DesktopTab.REPOS, Icons.Default.FolderCopy, if (repos.isNotEmpty()) repos.size.toString() else null)
                                     )
-                                    navItems.forEach { (tab, icon) ->
+                                    toolItems.forEach { (tab, icon, badge) ->
                                         SidebarNavItem(
                                             tab = tab,
                                             icon = icon,
                                             selected = selectedTab == tab,
-                                            badgeCount = if (tab == DesktopTab.REPOS && repos.isNotEmpty()) repos.size.toString() else null,
+                                            badgeCount = badge,
                                             onClick = { selectedTab = tab }
                                         )
                                     }
                                 }
+
+                                HorizontalDivider(color = DesktopColors.BorderSubtle, thickness = 1.dp)
+
+                                // Projects Tree Section
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("المشاريع", color = DesktopColors.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        "عرض الكل",
+                                        color = DesktopColors.BrandIndigoLight,
+                                        fontSize = 11.sp,
+                                        modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { selectedTab = DesktopTab.REPOS }
+                                    )
+                                }
+
+                                LazyColumn(
+                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    items(repos.take(12), key = { it.fullName }) { repo ->
+                                        val isCurrent = selectedRepo?.fullName == repo.fullName
+                                        val isExpanded = expandedSidebarRepo == repo.fullName || isCurrent
+                                        Column {
+                                            Surface(
+                                                color = if (isCurrent) DesktopColors.SurfaceVariant.copy(alpha = 0.6f) else Color.Transparent,
+                                                shape = RoundedCornerShape(7.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(7.dp))
+                                                    .pointerHoverIcon(PointerIcon.Hand)
+                                                    .clickable {
+                                                        selectedRepo = repo
+                                                        config = config.copy(lastRepoFullName = repo.fullName)
+                                                        client.saveConfig(config)
+                                                        expandedSidebarRepo = if (expandedSidebarRepo == repo.fullName) null else repo.fullName
+                                                    }
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                                        modifier = Modifier.weight(1f)
+                                                    ) {
+                                                        Icon(
+                                                            if (isExpanded) Icons.Default.FolderOpen else Icons.Default.Folder,
+                                                            null,
+                                                            tint = if (isCurrent) DesktopColors.BrandIndigoLight else DesktopColors.TextSecondary,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                        Text(
+                                                            repo.name,
+                                                            color = if (isCurrent) DesktopColors.TextPrimary else DesktopColors.TextSecondary,
+                                                            fontFamily = FontFamily.Monospace,
+                                                            fontSize = 11.5.sp,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    Text(
+                                                        repo.updatedAt.take(10).takeLast(5),
+                                                        color = DesktopColors.TextMuted,
+                                                        fontFamily = FontFamily.Monospace,
+                                                        fontSize = 10.sp
+                                                    )
+                                                }
+                                            }
+                                            if (isExpanded) {
+                                                Column(
+                                                    modifier = Modifier.padding(start = 18.dp, top = 2.dp, bottom = 4.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                ) {
+                                                    val subLinks = listOf(
+                                                        Triple("مساحة العمل", DesktopTab.HOME, DesktopColors.BrandIndigoLight),
+                                                        Triple("السجلات والبناء", DesktopTab.RUNS, DesktopColors.SuccessGreen),
+                                                        Triple("الإصدارات (Releases)", DesktopTab.RELEASES, DesktopColors.WarningAmber),
+                                                        Triple("المواقع (Pages)", DesktopTab.PAGES, DesktopColors.TextSecondary)
+                                                    )
+                                                    subLinks.forEach { (label, targetTab, dotColor) ->
+                                                        val subActive = isCurrent && selectedTab == targetTab
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .clip(RoundedCornerShape(6.dp))
+                                                                .background(if (subActive) DesktopColors.SelectedCardBg else Color.Transparent)
+                                                                .pointerHoverIcon(PointerIcon.Hand)
+                                                                .clickable {
+                                                                    selectedRepo = repo
+                                                                    selectedTab = targetTab
+                                                                }
+                                                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.SpaceBetween
+                                                        ) {
+                                                            Text(
+                                                                label,
+                                                                color = if (subActive) DesktopColors.TextPrimary else DesktopColors.TextMuted,
+                                                                fontSize = 11.sp
+                                                            )
+                                                            Box(
+                                                                modifier = Modifier.size(5.dp).clip(CircleShape).background(dotColor.copy(alpha = 0.85f))
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
 
-                            // Bottom User Strip
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                HorizontalDivider(color = DesktopColors.Border, thickness = 1.dp)
-                                Row(
+                            // Bottom Settings & User Strip (opens Antigravity Floating Settings Modal)
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                HorizontalDivider(color = DesktopColors.BorderSubtle, thickness = 1.dp)
+                                Surface(
+                                    color = if (showSettingsModal) DesktopColors.SurfaceVariant else Color.Transparent,
+                                    shape = RoundedCornerShape(8.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .pointerHoverIcon(PointerIcon.Hand)
+                                        .clickable { showSettingsModal = true }
                                 ) {
                                     Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 7.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.weight(1f, fill = false)
+                                        horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(22.dp)
-                                                .clip(RoundedCornerShape(4.dp))
-                                                .background(DesktopColors.SurfaceVariant)
-                                                .border(1.dp, DesktopColors.Border, RoundedCornerShape(4.dp)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = (profile?.login?.firstOrNull() ?: 'G').uppercaseChar().toString(),
-                                                color = DesktopColors.BrandIndigoLight,
-                                                fontFamily = FontFamily.Monospace,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 11.sp
-                                            )
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Icon(Icons.Default.Settings, null, tint = DesktopColors.TextSecondary, modifier = Modifier.size(16.dp))
+                                            Text("الإعدادات", color = DesktopColors.TextPrimary, fontSize = 12.5.sp)
                                         }
                                         Text(
-                                            text = profile?.name?.ifBlank { profile?.login } ?: "GitHub",
-                                            color = DesktopColors.TextPrimary,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            "v${BuildDesktopConfig.APP_VERSION}",
+                                            color = DesktopColors.TextMuted,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 10.sp
                                         )
                                     }
-                                    Text(
-                                        text = "v${BuildDesktopConfig.APP_VERSION}",
-                                        color = DesktopColors.TextSecondary,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 10.5.sp
-                                    )
                                 }
                             }
                         }
 
                         VerticalDivider(color = DesktopColors.Border, thickness = 1.dp)
 
-                        // Main Split-Pane Content Area (no outer padding; each screen owns its sub-toolbar & split panes)
-                        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        // Main Content Area
+                        Box(modifier = Modifier.weight(1f).fillMaxHeight().background(DesktopColors.Background)) {
                             AnimatedContent(
-                                targetState = selectedTab,
+                                targetState = Pair(selectedTab, config.layoutMode),
                                 transitionSpec = {
                                     fadeIn(tween(150)) togetherWith fadeOut(tween(100))
                                 }
-                            ) { tab ->
+                            ) { (tab, layoutMode) ->
                                 when (tab) {
-                                    DesktopTab.HOME -> HomeUploadTab(
-                                        externalPath = externalProjectPath,
-                                        onClearExternalPath = { externalProjectPath = null },
-                                        client = client,
-                                        token = config.token,
-                                        repos = repos,
-                                        selectedRepo = selectedRepo,
-                                        onRefreshRepos = { refreshRepos() },
-                                        onRepoCreatedOrSelected = { repo ->
-                                            selectedRepo = repo
-                                            config = config.copy(lastRepoFullName = repo.fullName)
-                                            client.saveConfig(config)
-                                            refreshRepos()
-                                        },
-                                        onGoToRuns = { selectedTab = DesktopTab.RUNS },
-                                        onShowToast = ::pushToast,
-                                        onPickFile = { pickFileOrDirectory(selectFolder = false) },
-                                        onPickFolder = { pickFileOrDirectory(selectFolder = true) },
-                                        sanitizeRepoName = ::sanitizeRepoName
-                                    )
+                                    DesktopTab.HOME -> {
+                                        if (layoutMode == InterfaceLayoutMode.QUICK_WORKSPACE) {
+                                            AntigravityQuickWorkspaceScreen(
+                                                profile = profile,
+                                                client = client,
+                                                token = config.token,
+                                                repos = repos,
+                                                selectedRepo = selectedRepo,
+                                                externalPath = externalProjectPath,
+                                                onClearExternalPath = { externalProjectPath = null },
+                                                onRepoCreatedOrSelected = { repo ->
+                                                    selectedRepo = repo
+                                                    config = config.copy(lastRepoFullName = repo.fullName)
+                                                    client.saveConfig(config)
+                                                    refreshRepos()
+                                                },
+                                                onOpenTab = { selectedTab = it },
+                                                onShowToast = ::pushToast,
+                                                onPickFile = { pickFileOrDirectory(selectFolder = false) },
+                                                onPickFolder = { pickFileOrDirectory(selectFolder = true) },
+                                                sanitizeRepoName = ::sanitizeRepoName
+                                            )
+                                        } else {
+                                            HomeUploadTab(
+                                                externalPath = externalProjectPath,
+                                                onClearExternalPath = { externalProjectPath = null },
+                                                client = client,
+                                                token = config.token,
+                                                repos = repos,
+                                                selectedRepo = selectedRepo,
+                                                onRefreshRepos = { refreshRepos() },
+                                                onRepoCreatedOrSelected = { repo ->
+                                                    selectedRepo = repo
+                                                    config = config.copy(lastRepoFullName = repo.fullName)
+                                                    client.saveConfig(config)
+                                                    refreshRepos()
+                                                },
+                                                onGoToRuns = { selectedTab = DesktopTab.RUNS },
+                                                onShowToast = ::pushToast,
+                                                onPickFile = { pickFileOrDirectory(selectFolder = false) },
+                                                onPickFolder = { pickFileOrDirectory(selectFolder = true) },
+                                                sanitizeRepoName = ::sanitizeRepoName
+                                            )
+                                        }
+                                    }
 
                                     DesktopTab.UPDATE_PROJECT -> UpdateExistingProjectTab(
                                         externalPath = externalProjectPath,
@@ -874,6 +1050,71 @@ fun BuildBoxDesktopApp(
                                         onGoToRuns = { selectedTab = DesktopTab.RUNS },
                                         onShowToast = ::pushToast,
                                         onPickFile = { pickFileOrDirectory(selectFolder = false) },
+                                        onPickFolder = { pickFileOrDirectory(selectFolder = true) }
+                                    )
+
+                                    DesktopTab.TEMPLATES -> TemplatesTab(
+                                        client = client,
+                                        token = config.token,
+                                        onRepoCreatedOrSelected = { repo ->
+                                            selectedRepo = repo
+                                            config = config.copy(lastRepoFullName = repo.fullName)
+                                            client.saveConfig(config)
+                                            refreshRepos()
+                                        },
+                                        onGoToRuns = { selectedTab = DesktopTab.RUNS },
+                                        onShowToast = ::pushToast,
+                                        sanitizeRepoName = ::sanitizeRepoName
+                                    )
+
+                                    DesktopTab.AUTOMATIONS -> AutomationsWatchTab(
+                                        repos = repos,
+                                        selectedRepo = selectedRepo,
+                                        watchRules = config.watchRules,
+                                        onAddRule = { newRule ->
+                                            val updated = config.watchRules + newRule
+                                            config = config.copy(watchRules = updated)
+                                            client.saveConfig(config)
+                                            pushToast("تم تفعيل مراقبة المجلد!", ToastType.SUCCESS)
+                                        },
+                                        onToggleRule = { id ->
+                                            val updated = config.watchRules.map {
+                                                if (it.id == id) it.copy(enabled = !it.enabled) else it
+                                            }
+                                            config = config.copy(watchRules = updated)
+                                            client.saveConfig(config)
+                                        },
+                                        onDeleteRule = { id ->
+                                            val updated = config.watchRules.filterNot { it.id == id }
+                                            config = config.copy(watchRules = updated)
+                                            client.saveConfig(config)
+                                            pushToast("تم حذف قاعدة المراقبة.", ToastType.INFO)
+                                        },
+                                        onTriggerRuleNow = { rule ->
+                                            val parts = rule.repoFullName.split("/")
+                                            val dir = File(rule.localPath)
+                                            if (parts.size == 2 && dir.exists()) {
+                                                scope.launch {
+                                                    pushToast("جاري رفع ${dir.name} إلى ${rule.repoFullName}...", ToastType.INFO)
+                                                    client.pushProject(
+                                                        token = config.token,
+                                                        owner = parts[0],
+                                                        repo = parts[1],
+                                                        branch = rule.branch,
+                                                        sourcePath = dir,
+                                                        outputType = if (rule.skipCi) null else rule.outputType,
+                                                        isPagesOnly = false,
+                                                        skipCi = rule.skipCi,
+                                                        customCommitMessage = "Manual sync via BuildBox Watch Mode",
+                                                        onLog = {}
+                                                    ).onSuccess {
+                                                        pushToast("تم الرفع بنجاح!", ToastType.SUCCESS)
+                                                    }.onFailure { err ->
+                                                        pushToast(err.message ?: "فشل الرفع", ToastType.ERROR)
+                                                    }
+                                                }
+                                            }
+                                        },
                                         onPickFolder = { pickFileOrDirectory(selectFolder = true) }
                                     )
 
@@ -912,6 +1153,23 @@ fun BuildBoxDesktopApp(
                                         onShowToast = ::pushToast,
                                         onCopyText = ::copyToClipboard,
                                         onOpenUrl = ::openUrlInBrowser
+                                    )
+
+                                    DesktopTab.RELEASES -> ReleasesManagerTab(
+                                        client = client,
+                                        token = config.token,
+                                        repo = selectedRepo,
+                                        onShowToast = ::pushToast,
+                                        onOpenUrl = ::openUrlInBrowser,
+                                        onCopyText = ::copyToClipboard
+                                    )
+
+                                    DesktopTab.SECRETS -> SecretsAndKeystoreTab(
+                                        client = client,
+                                        token = config.token,
+                                        repo = selectedRepo,
+                                        downloadsDir = File(config.downloadsDir.ifBlank { client.defaultDownloadsDir().absolutePath }),
+                                        onShowToast = ::pushToast
                                     )
 
                                     DesktopTab.PAGES -> PagesTab(
@@ -956,7 +1214,7 @@ fun BuildBoxDesktopApp(
                                                             config = config.copy(token = newToken, oauthClientId = cid)
                                                             client.saveConfig(config)
                                                             refreshRepos()
-                                                            pushToast("تم ربط حساب @${p.login}!", ToastType.SUCCESS)
+                                                            pushToast("تم ربط حساب ‎@${p.login}!", ToastType.SUCCESS)
                                                         }
                                                     }.onFailure { err ->
                                                         oauthPrompt = null
@@ -1042,7 +1300,7 @@ fun BuildBoxDesktopApp(
                                 .background(if (isLoggedIn) DesktopColors.SuccessGreen else DesktopColors.WarningAmber)
                         )
                         Text(
-                            text = if (isLoggedIn) "GitHub Actions: متصل" else "غير متصل بـ GitHub",
+                            text = if (isLoggedIn) "متصل بـ GitHub Actions" else "غير متصل بـ GitHub",
                             color = DesktopColors.TextSecondary,
                             fontSize = 11.sp
                         )
@@ -1192,6 +1450,41 @@ fun BuildBoxDesktopApp(
                     }
                 }
             }
+        }
+
+        if (showSettingsModal) {
+            AntigravitySettingsModal(
+                config = config,
+                profile = profile,
+                availableUpdate = availableUpdate,
+                isCheckingUpdates = isCheckingUpdate,
+                onCheckUpdates = { performUpdateCheck(silent = false) },
+                onOpenUpdateDialog = { showSettingsModal = false; showUpdateModal = true },
+                onSaveConfig = { updated ->
+                    config = updated
+                    tokenInput = updated.token
+                    oauthClientIdInput = updated.oauthClientId
+                    client.saveConfig(updated)
+                    pushToast("تم حفظ الإعدادات بنجاح!", ToastType.SUCCESS)
+                },
+                onStartOAuth = {
+                    showSettingsModal = false
+                    selectedTab = DesktopTab.SETTINGS
+                },
+                onLogout = {
+                    client.clearSession()
+                    config = client.loadConfig()
+                    tokenInput = ""
+                    profile = null
+                    repos = emptyList()
+                    selectedRepo = null
+                    showSettingsModal = false
+                    pushToast("تم تسجيل الخروج.", ToastType.INFO)
+                },
+                onPickDownloadsDir = { pickFileOrDirectory(selectFolder = true) },
+                onShowWhatsNew = { showSettingsModal = false; openWhatsNewModal("") },
+                onDismiss = { showSettingsModal = false }
+            )
         }
 
         // Floating Obsidian Toast Stack (Screen 7)

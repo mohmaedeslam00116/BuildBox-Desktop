@@ -494,7 +494,8 @@ fun HomeUploadTab(
         Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
             // Form Pane (7 cols)
             val formScroll = rememberScrollState()
-            Box(modifier = Modifier.weight(1.22f).fillMaxHeight()) {
+            Column(modifier = Modifier.weight(1.22f).fillMaxHeight()) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -705,6 +706,16 @@ fun HomeUploadTab(
                         }
                     }
 
+                }
+                VerticalScrollbar(
+                    adapter = rememberScrollbarAdapter(formScroll),
+                    style = desktopScrollbarStyle(),
+                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 8.dp, horizontal = 4.dp)
+                )
+            }
+            HorizontalDivider(color = DesktopColors.Border, thickness = 1.dp)
+            Surface(color = DesktopColors.Surface.copy(alpha = 0.65f)) {
+                Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
                     AnimatedGradientButton(
                         text = if (isUploading) "جاري الرفع والتشغيل..." else "رفع وبدء البناء السحابي",
                         icon = Icons.Default.CloudUpload,
@@ -757,11 +768,7 @@ fun HomeUploadTab(
                         }
                     )
                 }
-                VerticalScrollbar(
-                    adapter = rememberScrollbarAdapter(formScroll),
-                    style = desktopScrollbarStyle(),
-                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 8.dp, horizontal = 4.dp)
-                )
+            }
             }
 
             VerticalDivider(color = DesktopColors.Border, thickness = 1.dp)
@@ -1123,8 +1130,8 @@ fun ReposTab(
                             InspectorStatTile("GitHub Pages", if (repo.hasPages) "مفعّل" else "غير مفعّل", Modifier.weight(1f))
                         }
 
-                        AnimatedBuildBoxCard {
-                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        AnimatedBuildBoxCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text("إجراءات سريعة على المستودع", color = DesktopColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
                                 Text(
                                     "يمكنك دفع تحديث سريع للكود من مجلد محلي مع تخطي البناء التلقائي [skip ci] أو الانتقال مباشرة لسجلات GitHub Actions.",
@@ -1217,12 +1224,33 @@ fun RunsAndLogsTab(
     var analysis by remember { mutableStateOf<BuildErrorAnalysis?>(null) }
     var isLoading by remember { mutableStateOf(false) }
 
+    fun selectRun(run: WorkflowRunItem) {
+        val currentRepo = repo ?: return
+        selectedRun = run
+        analysis = null
+        artifacts = emptyList()
+        steps = emptyList()
+        scope.launch {
+            steps = client.listRunSteps(token, currentRepo.owner, currentRepo.name, run.id)
+            if (run.conclusion == "success") {
+                client.listArtifacts(token, currentRepo.owner, currentRepo.name, run.id)
+                    .onSuccess { artifacts = it }
+            } else if (run.conclusion == "failure") {
+                client.fetchRunLogText(token, currentRepo.owner, currentRepo.name, run.id)
+                    .onSuccess { raw -> analysis = DesktopLogAnalyzer.analyze(raw, currentRepo.name) }
+            }
+        }
+    }
+
     fun loadRuns() {
         if (token.isBlank() || repo == null) return
         scope.launch {
             isLoading = true
             client.listWorkflowRuns(token, repo.owner, repo.name).onSuccess {
                 runs = it
+                if (selectedRun == null && it.isNotEmpty()) {
+                    selectRun(it.first())
+                }
             }.onFailure {
                 onShowToast(it.message ?: "تعذر جلب السجلات", ToastType.ERROR)
             }
@@ -1334,22 +1362,7 @@ fun RunsAndLogsTab(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .pointerHoverIcon(PointerIcon.Hand)
-                                        .clickable {
-                                            selectedRun = run
-                                            analysis = null
-                                            artifacts = emptyList()
-                                            steps = emptyList()
-                                            scope.launch {
-                                                steps = client.listRunSteps(token, repo.owner, repo.name, run.id)
-                                                if (run.conclusion == "success") {
-                                                    client.listArtifacts(token, repo.owner, repo.name, run.id)
-                                                        .onSuccess { artifacts = it }
-                                                } else if (run.conclusion == "failure") {
-                                                    client.fetchRunLogText(token, repo.owner, repo.name, run.id)
-                                                        .onSuccess { raw -> analysis = DesktopLogAnalyzer.analyze(raw, repo.name) }
-                                                }
-                                            }
-                                        }
+                                        .clickable { selectRun(run) }
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth().padding(10.dp),
@@ -1612,8 +1625,8 @@ fun PagesTab(
                         .padding(start = 18.dp, top = 16.dp, bottom = 18.dp, end = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    AnimatedBuildBoxCard {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    AnimatedBuildBoxCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("نشر موقع ثابت جديد أو تحديثه", color = DesktopColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
                             DesktopTextField(
                                 value = siteRepoName,
@@ -1643,7 +1656,7 @@ fun PagesTab(
                                 )
                             }
                             if (previewUrl.isNotBlank()) {
-                                Text("الرابط المتوقع: $previewUrl", color = DesktopColors.BrandIndigoLight, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace)
+                                Text("الرابط المتوقع: \u200E$previewUrl\u200E", color = DesktopColors.BrandIndigoLight, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace)
                             }
                             AnimatedGradientButton(
                                 text = if (isDeploying) "جاري النشر..." else "نشر وتفعيل GitHub Pages",
@@ -1713,7 +1726,7 @@ fun PagesTab(
                                     ) {
                                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                             Text(r.name, color = DesktopColors.TextPrimary, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                            Text(url, color = DesktopColors.BrandIndigoLight, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                                            Text("\u200E$url\u200E", color = DesktopColors.BrandIndigoLight, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                                         }
                                         IconButton(onClick = { onOpenUrl(url) }) {
                                             Icon(Icons.Default.OpenInNew, null, tint = DesktopColors.TextSecondary, modifier = Modifier.size(16.dp))
@@ -1745,8 +1758,8 @@ fun PagesTab(
                 Text("مفتش النشر (Deployment Inspector)", color = DesktopColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
 
                 val activeUrl = pagesStatus?.url ?: previewUrl
-                AnimatedBuildBoxCard {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                AnimatedBuildBoxCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1775,7 +1788,7 @@ fun PagesTab(
                                 border = BorderStroke(1.dp, DesktopColors.Border)
                             ) {
                                 Text(
-                                    text = activeUrl,
+                                    text = "\u200E$activeUrl\u200E",
                                     color = DesktopColors.BrandIndigoLight,
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 11.5.sp,
@@ -1852,7 +1865,7 @@ fun SettingsTab(
     Column(modifier = Modifier.fillMaxSize()) {
         DesktopToolbarHeader(
             title = "الإعدادات",
-            subtitle = profile?.let { "@${it.login}" }
+            subtitle = profile?.let { "\u200E@${it.login}" }
         ) {
             AnimatedGradientButton(
                 text = "حفظ التغييرات",
@@ -1913,8 +1926,8 @@ fun SettingsTab(
                 ) {
                     when (activeCategory) {
                         0 -> {
-                            AnimatedBuildBoxCard {
-                                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            AnimatedBuildBoxCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1948,8 +1961,8 @@ fun SettingsTab(
                                 }
                             }
 
-                            AnimatedBuildBoxCard {
-                                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            AnimatedBuildBoxCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Text("تسجيل الدخول السريع عبر OAuth", color = DesktopColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                         DesktopTextField(
@@ -1993,7 +2006,7 @@ fun SettingsTab(
                                 }
                             }
 
-                            AnimatedBuildBoxCard {
+                            AnimatedBuildBoxCard(modifier = Modifier.fillMaxWidth()) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(18.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -2042,8 +2055,8 @@ fun SettingsTab(
                         }
 
                         2 -> {
-                            AnimatedBuildBoxCard {
-                                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            AnimatedBuildBoxCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -2093,8 +2106,8 @@ fun SettingsTab(
                         }
 
                         3 -> {
-                            AnimatedBuildBoxCard {
-                                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            AnimatedBuildBoxCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text("اختصارات لوحة المفاتيح", color = DesktopColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                                     val shortcuts = listOf(
                                         "Ctrl+K" to "فتح لوحة الأوامر السريعة (Command Palette)",
@@ -2545,7 +2558,8 @@ fun UpdateExistingProjectTab(
         Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
             // Left Form Pane
             val formScroll = rememberScrollState()
-            Box(modifier = Modifier.weight(1.22f).fillMaxHeight()) {
+            Column(modifier = Modifier.weight(1.22f).fillMaxHeight()) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -2872,6 +2886,16 @@ fun UpdateExistingProjectTab(
                         monospace = true
                     )
 
+                }
+                VerticalScrollbar(
+                    adapter = rememberScrollbarAdapter(formScroll),
+                    style = desktopScrollbarStyle(),
+                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 8.dp, horizontal = 4.dp)
+                )
+            }
+            HorizontalDivider(color = DesktopColors.Border, thickness = 1.dp)
+            Surface(color = DesktopColors.Surface.copy(alpha = 0.65f)) {
+                Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
                     AnimatedGradientButton(
                         text = when {
                             isUploading -> "جاري رفع التحديثات..."
@@ -2921,11 +2945,7 @@ fun UpdateExistingProjectTab(
                         }
                     )
                 }
-                VerticalScrollbar(
-                    adapter = rememberScrollbarAdapter(formScroll),
-                    style = desktopScrollbarStyle(),
-                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 8.dp, horizontal = 4.dp)
-                )
+            }
             }
 
             VerticalDivider(color = DesktopColors.Border, thickness = 1.dp)

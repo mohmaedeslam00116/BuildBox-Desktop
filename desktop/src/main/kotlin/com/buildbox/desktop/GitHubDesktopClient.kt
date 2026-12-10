@@ -36,13 +36,38 @@ class GitHubDesktopClient {
                 DesktopConfig(downloadsDir = defaultDownloadsDir().absolutePath)
             } else {
                 val obj = JSONObject(configFile.readText(Charsets.UTF_8))
+                val layoutName = obj.optString("layoutMode", InterfaceLayoutMode.QUICK_WORKSPACE.name)
+                val layoutMode = InterfaceLayoutMode.entries.firstOrNull { it.name == layoutName }
+                    ?: InterfaceLayoutMode.QUICK_WORKSPACE
+                val rulesArr = obj.optJSONArray("watchRules") ?: JSONArray()
+                val watchRules = (0 until rulesArr.length()).mapNotNull { i ->
+                    val r = rulesArr.optJSONObject(i) ?: return@mapNotNull null
+                    val outName = r.optString("outputType", BuildOutputType.WINDOWS_APP.name)
+                    val outType = BuildOutputType.entries.firstOrNull { it.name == outName }
+                        ?: BuildOutputType.WINDOWS_APP
+                    WatchRule(
+                        id = r.optString("id", System.currentTimeMillis().toString()),
+                        repoFullName = r.optString("repoFullName", ""),
+                        branch = r.optString("branch", "main"),
+                        localPath = r.optString("localPath", ""),
+                        outputType = outType,
+                        skipCi = r.optBoolean("skipCi", false),
+                        autoPush = r.optBoolean("autoPush", false),
+                        enabled = r.optBoolean("enabled", true),
+                        lastTriggeredAt = r.optString("lastTriggeredAt", "")
+                    )
+                }.filter { it.repoFullName.isNotBlank() && it.localPath.isNotBlank() }
+
                 DesktopConfig(
                     token = obj.optString("token", ""),
                     oauthClientId = obj.optString("oauthClientId", ""),
                     lastRepoFullName = obj.optString("lastRepoFullName", ""),
                     downloadsDir = obj.optString("downloadsDir", defaultDownloadsDir().absolutePath)
                         .ifBlank { defaultDownloadsDir().absolutePath },
-                    lastSeenVersion = obj.optString("lastSeenVersion", "")
+                    lastSeenVersion = obj.optString("lastSeenVersion", ""),
+                    layoutMode = layoutMode,
+                    autoDownloadArtifacts = obj.optBoolean("autoDownloadArtifacts", false),
+                    watchRules = watchRules
                 )
             }
         } catch (_: Exception) {
@@ -52,12 +77,29 @@ class GitHubDesktopClient {
 
     fun saveConfig(config: DesktopConfig) {
         configFile.parentFile?.mkdirs()
+        val rulesArr = JSONArray()
+        config.watchRules.forEach { rule ->
+            rulesArr.put(JSONObject().apply {
+                put("id", rule.id)
+                put("repoFullName", rule.repoFullName)
+                put("branch", rule.branch)
+                put("localPath", rule.localPath)
+                put("outputType", rule.outputType.name)
+                put("skipCi", rule.skipCi)
+                put("autoPush", rule.autoPush)
+                put("enabled", rule.enabled)
+                put("lastTriggeredAt", rule.lastTriggeredAt)
+            })
+        }
         val obj = JSONObject().apply {
             put("token", config.token)
             put("oauthClientId", config.oauthClientId)
             put("lastRepoFullName", config.lastRepoFullName)
             put("downloadsDir", config.downloadsDir)
             put("lastSeenVersion", config.lastSeenVersion)
+            put("layoutMode", config.layoutMode.name)
+            put("autoDownloadArtifacts", config.autoDownloadArtifacts)
+            put("watchRules", rulesArr)
         }
         configFile.writeText(obj.toString(2), Charsets.UTF_8)
     }
@@ -1113,6 +1155,518 @@ class GitHubDesktopClient {
             totalSizeBytes = totalSize,
             hasExistingWorkflow = hasWorkflow
         )
+    }
+
+
+    // ─────────────────────────────────────────────────────────────────────────────
+    // GitHub Releases Manager
+    // ─────────────────────────────────────────────────────────────────────────────
+    suspend fun listReleases(token: String, owner: String, repo: String): Result<List<GitHubReleaseItem>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val req = requestBuilder("https://api.github.com/repos/$owner/$repo/releases?per_page=30", token).get().build()
+                client.newCall(req).execute().use { res ->
+                    val body = res.body?.string().orEmpty()
+                    if (!res.isSuccessful) error("تعذر جلب الإصدارات: ${extractApiMessage(body)}")
+                    val arr = JSONArray(body)
+                    (0 until arr.length()).map { i ->
+                        val o = arr.getJSONObject(i)
+                        val assetsArr = o.optJSONArray("assets") ?: JSONArray()
+                        val assets = (0 until assetsArr.length()).map { j ->
+                            val a = assetsArr.getJSONObject(j)
+                            ReleaseAssetItem(
+                                id = a.getLong("id"),
+                                name = a.getString("name"),
+                                sizeBytes = a.optLong("size", 0L),
+                                downloadCount = a.optInt("download_count", 0),
+                                downloadUrl = a.optString("browser_download_url", "")
+                            )
+                        }
+                        GitHubReleaseItem(
+                            id = o.getLong("id"),
+                            tagName = o.optString("tag_name", ""),
+                            name = o.optString("name", "").ifBlank { o.optString("tag_name", "") },
+                            body = o.optString("body", ""),
+                            htmlUrl = o.optString("html_url", ""),
+                            publishedAt = o.optString("published_at", o.optString("created_at", "")).take(10),
+                            isDraft = o.optBoolean("draft", false),
+                            isPrerelease = o.optBoolean("prerelease", false),
+                            assets = assets
+                        )
+                    }
+                }
+            }
+        }
+
+    suspend fun createRelease(
+        token: String,
+        owner: String,
+        repo: String,
+        tagName: String,
+        name: String,
+        body: String,
+        isDraft: Boolean = false,
+        isPrerelease: Boolean = false
+    ): Result<GitHubReleaseItem> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject().apply {
+                put("tag_name", tagName.trim())
+                put("name", name.trim().ifBlank { tagName.trim() })
+                put("body", body.trim())
+                put("draft", isDraft)
+                put("prerelease", isPrerelease)
+                put("generate_release_notes", body.isBlank())
+            }
+            val req = requestBuilder("https://api.github.com/repos/$owner/$repo/releases", token)
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { res ->
+                val respBody = res.body?.string().orEmpty()
+                if (!res.isSuccessful) error("فشل إنشاء الإصدار: ${extractApiMessage(respBody)}")
+                val o = JSONObject(respBody)
+                GitHubReleaseItem(
+                    id = o.getLong("id"),
+                    tagName = o.optString("tag_name", tagName),
+                    name = o.optString("name", name),
+                    body = o.optString("body", body),
+                    htmlUrl = o.optString("html_url", ""),
+                    publishedAt = o.optString("published_at", o.optString("created_at", "")).take(10),
+                    isDraft = o.optBoolean("draft", false),
+                    isPrerelease = o.optBoolean("prerelease", false)
+                )
+            }
+        }
+    }
+
+    suspend fun deleteRelease(token: String, owner: String, repo: String, releaseId: Long): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val req = requestBuilder("https://api.github.com/repos/$owner/$repo/releases/$releaseId", token)
+                    .delete()
+                    .build()
+                client.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) {
+                        val body = res.body?.string().orEmpty()
+                        error("تعذر حذف الإصدار: ${extractApiMessage(body)}")
+                    }
+                }
+            }
+        }
+
+    // ─────────────────────────────────────────────────────────────────────────────
+    // GitHub Actions Secrets & Local Keystore Generator
+    // ─────────────────────────────────────────────────────────────────────────────
+    suspend fun listRepoSecrets(token: String, owner: String, repo: String): Result<List<RepoSecretItem>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val req = requestBuilder("https://api.github.com/repos/$owner/$repo/actions/secrets?per_page=100", token)
+                    .get()
+                    .build()
+                client.newCall(req).execute().use { res ->
+                    val body = res.body?.string().orEmpty()
+                    if (!res.isSuccessful) error("تعذر جلب الأسرار: ${extractApiMessage(body)}")
+                    val arr = JSONObject(body).optJSONArray("secrets") ?: JSONArray()
+                    (0 until arr.length()).map { i ->
+                        val o = arr.getJSONObject(i)
+                        RepoSecretItem(
+                            name = o.getString("name"),
+                            updatedAt = o.optString("updated_at", "").take(10)
+                        )
+                    }
+                }
+            }
+        }
+
+    suspend fun putRepoSecret(
+        token: String,
+        owner: String,
+        repo: String,
+        secretName: String,
+        secretValue: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanName = secretName.trim().uppercase().replace(" ", "_")
+            require(cleanName.isNotBlank()) { "اسم السر فارغ" }
+
+            val pkReq = requestBuilder("https://api.github.com/repos/$owner/$repo/actions/secrets/public-key", token)
+                .get()
+                .build()
+            val (keyId, publicKeyB64) = client.newCall(pkReq).execute().use { res ->
+                val body = res.body?.string().orEmpty()
+                if (!res.isSuccessful) error("تعذر جلب المفتاح العام للتشفير: ${extractApiMessage(body)}")
+                val obj = JSONObject(body)
+                obj.getString("key_id") to obj.getString("key")
+            }
+
+            val encryptedValue = SealedBoxCrypto.sealBase64(secretValue, publicKeyB64)
+
+            val payload = JSONObject().apply {
+                put("encrypted_value", encryptedValue)
+                put("key_id", keyId)
+            }
+            val putReq = requestBuilder("https://api.github.com/repos/$owner/$repo/actions/secrets/$cleanName", token)
+                .put(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(putReq).execute().use { res ->
+                if (!res.isSuccessful) {
+                    val body = res.body?.string().orEmpty()
+                    error("فشل حفظ السر $cleanName: ${extractApiMessage(body)}")
+                }
+            }
+        }
+    }
+
+    suspend fun deleteRepoSecret(token: String, owner: String, repo: String, secretName: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val req = requestBuilder("https://api.github.com/repos/$owner/$repo/actions/secrets/$secretName", token)
+                    .delete()
+                    .build()
+                client.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) {
+                        val body = res.body?.string().orEmpty()
+                        error("تعذر حذف السر: ${extractApiMessage(body)}")
+                    }
+                }
+            }
+        }
+
+    suspend fun generateLocalKeystore(
+        outputFile: File,
+        alias: String,
+        storePassword: String,
+        keyPassword: String,
+        commonName: String = "BuildBox Developer"
+    ): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(alias.isNotBlank()) { "اسم الـ Alias مطلوب" }
+            require(storePassword.length >= 6) { "كلمة مرور Keystore يجب أن تكون 6 أحرف على الأقل" }
+            require(keyPassword.length >= 6) { "كلمة مرور المفتاح يجب أن تكون 6 أحرف على الأقل" }
+
+            outputFile.parentFile?.mkdirs()
+            if (outputFile.exists()) outputFile.delete()
+
+            val javaHome = System.getProperty("java.home")
+            val isWin = System.getProperty("os.name").lowercase().contains("win")
+            val keytoolExe = File(javaHome, "bin/" + if (isWin) "keytool.exe" else "keytool")
+            val cmd = if (keytoolExe.exists()) keytoolExe.absolutePath else "keytool"
+
+            val proc = ProcessBuilder(
+                cmd,
+                "-genkeypair",
+                "-v",
+                "-keystore", outputFile.absolutePath,
+                "-alias", alias.trim(),
+                "-keyalg", "RSA",
+                "-keysize", "2048",
+                "-validity", "10000",
+                "-storepass", storePassword,
+                "-keypass", keyPassword,
+                "-dname", "CN=${commonName.replace(",", " ")}, O=BuildBox, C=EG"
+            ).redirectErrorStream(true).start()
+
+            val outText = proc.inputStream.bufferedReader().readText()
+            val exitCode = proc.waitFor()
+            if (exitCode != 0 || !outputFile.exists()) {
+                error("تعذر إنشاء Keystore عبر keytool (رمز $exitCode): ${outText.take(240)}")
+            }
+            outputFile
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────────
+    // Starter Templates
+    // ─────────────────────────────────────────────────────────────────────────────
+    fun availableTemplates(): List<StarterTemplate> = listOf(
+        StarterTemplate(
+            id = "android_kotlin",
+            name = "تطبيق أندرويد (Kotlin + Compose)",
+            subtitle = "مشروع Android Gradle حديث جاهز لبناء Debug وRelease APK سحابياً.",
+            frameworkTag = "Android / Kotlin",
+            outputType = BuildOutputType.APK_DEBUG
+        ),
+        StarterTemplate(
+            id = "compose_desktop",
+            name = "تطبيق سطح مكتب (Compose Windows)",
+            subtitle = "تطبيق Windows بواجهة Compose Multiplatform جاهز لإنتاج EXE.",
+            frameworkTag = "Compose Desktop",
+            outputType = BuildOutputType.WINDOWS_APP
+        ),
+        StarterTemplate(
+            id = "flutter_app",
+            name = "تطبيق Flutter متكامل",
+            subtitle = "هيكل مشروع Flutter جاهز لبناء APK مباشر عبر GitHub Actions.",
+            frameworkTag = "Flutter / Dart",
+            outputType = BuildOutputType.APK_DEBUG
+        ),
+        StarterTemplate(
+            id = "static_web",
+            name = "موقع ويب حديث (HTML/CSS/JS)",
+            subtitle = "صفحة هبوط داكنة متجاوبة جاهزة للنشر الفوري على GitHub Pages.",
+            frameworkTag = "Static Web",
+            outputType = BuildOutputType.WINDOWS_APP,
+            isWeb = true
+        )
+    )
+
+    suspend fun pushStarterTemplate(
+        token: String,
+        owner: String,
+        repo: String,
+        branch: String,
+        template: StarterTemplate,
+        appName: String,
+        onLog: (String) -> Unit
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanTitle = appName.trim().ifBlank { repo }
+            val pkg = cleanTitle.lowercase().replace(Regex("[^a-z0-9]"), "").ifBlank { "myapp" }
+            onLog("توليد ملفات قالب: ${template.name}...")
+
+            val files = linkedMapOf<String, ByteArray>()
+            when (template.id) {
+                "android_kotlin" -> {
+                    files["settings.gradle.kts"] = """
+                        pluginManagement {
+                            repositories { google(); mavenCentral(); gradlePluginPortal() }
+                        }
+                        dependencyResolutionManagement {
+                            repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+                            repositories { google(); mavenCentral() }
+                        }
+                        rootProject.name = "$cleanTitle"
+                        include(":app")
+                    """.trimIndent().toByteArray()
+                    files["build.gradle.kts"] = """
+                        plugins {
+                            id("com.android.application") version "8.5.2" apply false
+                            id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+                        }
+                    """.trimIndent().toByteArray()
+                    files["gradle.properties"] = "org.gradle.jvmargs=-Xmx2048m\nandroid.useAndroidX=true\n".toByteArray()
+                    files["app/build.gradle.kts"] = """
+                        plugins {
+                            id("com.android.application")
+                            id("org.jetbrains.kotlin.android")
+                        }
+                        android {
+                            namespace = "com.buildbox.$pkg"
+                            compileSdk = 34
+                            defaultConfig {
+                                applicationId = "com.buildbox.$pkg"
+                                minSdk = 24
+                                targetSdk = 34
+                                versionCode = 1
+                                versionName = "1.0.0"
+                            }
+                            compileOptions {
+                                sourceCompatibility = JavaVersion.VERSION_17
+                                targetCompatibility = JavaVersion.VERSION_17
+                            }
+                            kotlinOptions { jvmTarget = "17" }
+                        }
+                        dependencies {
+                            implementation("androidx.core:core-ktx:1.13.1")
+                            implementation("androidx.appcompat:appcompat:1.7.0")
+                        }
+                    """.trimIndent().toByteArray()
+                    files["app/src/main/AndroidManifest.xml"] = """
+                        <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+                            <application android:label="$cleanTitle" android:theme="@style/Theme.AppCompat.DayNight.NoActionBar">
+                                <activity android:name=".MainActivity" android:exported="true">
+                                    <intent-filter>
+                                        <action android:name="android.intent.action.MAIN" />
+                                        <category android:name="android.intent.category.LAUNCHER" />
+                                    </intent-filter>
+                                </activity>
+                            </application>
+                        </manifest>
+                    """.trimIndent().toByteArray()
+                    files["app/src/main/java/com/buildbox/$pkg/MainActivity.kt"] = """
+                        package com.buildbox.$pkg
+
+                        import android.os.Bundle
+                        import android.widget.TextView
+                        import androidx.appcompat.app.AppCompatActivity
+
+                        class MainActivity : AppCompatActivity() {
+                            override fun onCreate(savedInstanceState: Bundle?) {
+                                super.onCreate(savedInstanceState)
+                                val tv = TextView(this).apply {
+                                    text = "Welcome to $cleanTitle"
+                                    textSize = 20f
+                                    setPadding(48, 96, 48, 48)
+                                }
+                                setContentView(tv)
+                            }
+                        }
+                    """.trimIndent().toByteArray()
+                }
+                "compose_desktop" -> {
+                    files["settings.gradle.kts"] = "rootProject.name = \"$cleanTitle\"\n".toByteArray()
+                    files["build.gradle.kts"] = """
+                        import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+                        plugins {
+                            kotlin("jvm") version "2.0.21"
+                            id("org.jetbrains.compose") version "1.7.0"
+                            id("org.jetbrains.kotlin.plugin.compose") version "2.0.21"
+                        }
+                        repositories { mavenCentral(); google() }
+                        dependencies { implementation(compose.desktop.currentOs) }
+                        compose.desktop {
+                            application {
+                                mainClass = "MainKt"
+                                nativeDistributions {
+                                    targetFormats(TargetFormat.Exe)
+                                    packageName = "$pkg"
+                                    packageVersion = "1.0.0"
+                                }
+                            }
+                        }
+                    """.trimIndent().toByteArray()
+                    files["src/main/kotlin/Main.kt"] = """
+                        import androidx.compose.foundation.background
+                        import androidx.compose.foundation.layout.*
+                        import androidx.compose.material.Text
+                        import androidx.compose.ui.Alignment
+                        import androidx.compose.ui.Modifier
+                        import androidx.compose.ui.graphics.Color
+                        import androidx.compose.ui.unit.sp
+                        import androidx.compose.ui.window.Window
+                        import androidx.compose.ui.window.application
+
+                        fun main() = application {
+                            Window(onCloseRequest = ::exitApplication, title = "$cleanTitle") {
+                                Box(Modifier.fillMaxSize().background(Color(0xFF09090B)), contentAlignment = Alignment.Center) {
+                                    Text("$cleanTitle — Built with BuildBox", color = Color.White, fontSize = 20.sp)
+                                }
+                            }
+                        }
+                    """.trimIndent().toByteArray()
+                }
+                "flutter_app" -> {
+                    files["pubspec.yaml"] = """
+                        name: $pkg
+                        description: $cleanTitle starter built with BuildBox
+                        version: 1.0.0+1
+                        environment:
+                          sdk: '>=3.2.0 <4.0.0'
+                        dependencies:
+                          flutter:
+                            sdk: flutter
+                        flutter:
+                          uses-material-design: true
+                    """.trimIndent().toByteArray()
+                    files["lib/main.dart"] = """
+                        import 'package:flutter/material.dart';
+
+                        void main() => runApp(const MyApp());
+
+                        class MyApp extends StatelessWidget {
+                          const MyApp({super.key});
+                          @override
+                          Widget build(BuildContext context) {
+                            return MaterialApp(
+                              title: '$cleanTitle',
+                              theme: ThemeData.dark(),
+                              home: Scaffold(
+                                appBar: AppBar(title: const Text('$cleanTitle')),
+                                body: const Center(child: Text('Built with BuildBox Desktop')),
+                              ),
+                            );
+                          }
+                        }
+                    """.trimIndent().toByteArray()
+                }
+                else -> {
+                    files["index.html"] = """
+                        <!doctype html>
+                        <html lang="ar" dir="rtl">
+                        <head>
+                          <meta charset="UTF-8" />
+                          <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+                          <title>$cleanTitle</title>
+                          <link rel="stylesheet" href="style.css" />
+                        </head>
+                        <body>
+                          <main class="hero">
+                            <span class="badge">BuildBox Pages</span>
+                            <h1>$cleanTitle</h1>
+                            <p>تم إنشاء هذا الموقع ونشره مباشرة عبر BuildBox Desktop.</p>
+                          </main>
+                        </body>
+                        </html>
+                    """.trimIndent().toByteArray()
+                    files["style.css"] = """
+                        body { margin: 0; font-family: system-ui, sans-serif; background: #000; color: #f4f4f5; display: grid; place-items: center; min-height: 100vh; }
+                        .hero { text-align: center; padding: 2rem; border: 1px solid #222229; border-radius: 14px; background: #0f0f13; max-width: 520px; }
+                        .badge { display: inline-block; padding: 4px 12px; border-radius: 999px; background: #172554; color: #60a5fa; font-size: 12px; }
+                        h1 { margin: 14px 0 8px; font-size: 28px; }
+                        p { color: #a1a1aa; line-height: 1.6; }
+                    """.trimIndent().toByteArray()
+                }
+            }
+
+            if (!template.isWeb) {
+                val wfName = template.outputType.workflowFileName
+                files[".github/workflows/$wfName"] = generateWorkflowYaml(files.keys, template.outputType).toByteArray(Charsets.UTF_8)
+            } else {
+                files[".github/workflows/deploy-pages.yml"] = """
+                    name: Deploy Static Pages
+                    on:
+                      push:
+                        branches: [ "$branch" ]
+                    permissions:
+                      contents: read
+                      pages: write
+                      id-token: write
+                    jobs:
+                      deploy:
+                        environment:
+                          name: github-pages
+                          url: ${'$'}{{ steps.deployment.outputs.page_url }}
+                        runs-on: ubuntu-latest
+                        steps:
+                          - uses: actions/checkout@v4
+                          - uses: actions/configure-pages@v5
+                          - uses: actions/upload-pages-artifact@v3
+                            with:
+                              path: '.'
+                          - id: deployment
+                            uses: actions/deploy-pages@v4
+                """.trimIndent().toByteArray()
+            }
+
+            onLog("رفع ${files.size} ملفاً إلى $owner/$repo ($branch)...")
+            val headSha = getHeadCommitSha(token, owner, repo, branch)
+            val baseTreeSha = getCommitTreeSha(token, owner, repo, headSha)
+            val treeEntries = files.entries.map { (p, bytes) ->
+                p to createBlob(token, owner, repo, bytes)
+            }
+            val newTreeSha = createTree(token, owner, repo, baseTreeSha, treeEntries)
+            val newCommitSha = createCommit(token, owner, repo, "Scaffold ${template.id} via BuildBox", newTreeSha, headSha)
+            updateRef(token, owner, repo, branch, newCommitSha)
+            onLog("تم إنشاء المشروع وبدء النشر بنجاح.")
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────────
+    // Directory Watch Signature Helper
+    // ─────────────────────────────────────────────────────────────────────────────
+    fun computeDirectorySignature(dir: File): Pair<Int, Long> {
+        if (!dir.exists()) return 0 to 0L
+        if (dir.isFile) return 1 to (dir.lastModified() xor (dir.length() shl 12))
+        val ignored = setOf(".git", ".gradle", "build", "node_modules", ".idea", "dist-out")
+        var count = 0
+        var hash = 17L
+        dir.walkTopDown()
+            .onEnter { it.name !in ignored }
+            .filter { it.isFile }
+            .forEach { f ->
+                count++
+                hash = hash * 31L + f.lastModified() + f.length()
+            }
+        return count to hash
     }
 
 }

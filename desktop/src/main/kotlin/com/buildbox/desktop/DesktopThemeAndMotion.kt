@@ -3,6 +3,9 @@ package com.buildbox.desktop
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollbarStyle
 import androidx.compose.foundation.background
@@ -159,7 +162,7 @@ fun AnimatedGradientButton(
 @Composable
 fun AnimatedBuildBoxCard(
     selected: Boolean = false,
-    cornerRadius: Dp = 8.dp,
+    cornerRadius: Dp = 10.dp,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
@@ -169,20 +172,20 @@ fun AnimatedBuildBoxCard(
 
     val borderColor by animateColorAsState(
         targetValue = when {
-            selected -> DesktopColors.BrandIndigoLight
-            isHovered && onClick != null -> DesktopColors.TextSecondary.copy(alpha = 0.4f)
+            selected -> DesktopColors.SelectedCardBorder
+            isHovered && onClick != null -> DesktopColors.TextSecondary.copy(alpha = 0.35f)
             else -> DesktopColors.Border
         },
-        animationSpec = tween(120)
+        animationSpec = tween(140)
     )
 
     val containerColor by animateColorAsState(
         targetValue = when {
-            selected -> DesktopColors.SurfaceVariant
-            isHovered && onClick != null -> DesktopColors.SurfaceVariant.copy(alpha = 0.65f)
+            selected -> DesktopColors.SelectedCardBg
+            isHovered && onClick != null -> DesktopColors.SurfaceVariant.copy(alpha = 0.7f)
             else -> DesktopColors.Surface
         },
-        animationSpec = tween(120)
+        animationSpec = tween(140)
     )
 
     Surface(
@@ -536,5 +539,83 @@ fun DesktopToolbarHeader(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             content = actions
         )
+    }
+}
+
+
+@Composable
+fun QrCodeView(
+    url: String,
+    size: Dp = 136.dp,
+    modifier: Modifier = Modifier
+) {
+    val matrix = remember(url) { QrCodeGenerator.encode(url) }
+    Surface(
+        color = Color.White,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, DesktopColors.Border),
+        modifier = modifier.size(size)
+    ) {
+        if (matrix == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("URL طويل", color = Color.Black, fontSize = 11.sp)
+            }
+        } else {
+            Canvas(modifier = Modifier.fillMaxSize().padding(10.dp)) {
+                val cell = this.size.minDimension / matrix.size.toFloat()
+                for (y in 0 until matrix.size) {
+                    for (x in 0 until matrix.size) {
+                        if (matrix.get(x, y)) {
+                            drawRect(
+                                color = Color(0xFF09090B),
+                                topLeft = Offset(x * cell, y * cell),
+                                size = Size(cell + 0.4f, cell + 0.4f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun <T> AntigravitySegmentedPill(
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = DesktopColors.Background,
+        shape = RoundedCornerShape(999.dp),
+        border = BorderStroke(1.dp, DesktopColors.Border),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            options.forEach { (value, label) ->
+                val active = value == selected
+                Surface(
+                    color = if (active) DesktopColors.SurfaceVariant else Color.Transparent,
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable { onSelect(value) }
+                ) {
+                    Text(
+                        text = label,
+                        color = if (active) DesktopColors.TextPrimary else DesktopColors.TextSecondary,
+                        fontSize = 11.5.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                    )
+                }
+            }
+        }
     }
 }
