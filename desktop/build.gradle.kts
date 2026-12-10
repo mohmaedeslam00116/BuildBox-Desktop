@@ -23,6 +23,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.swing)
     implementation(libs.okhttp)
     implementation(libs.org.json)
+    testImplementation(kotlin("test"))
 }
 
 compose.desktop {

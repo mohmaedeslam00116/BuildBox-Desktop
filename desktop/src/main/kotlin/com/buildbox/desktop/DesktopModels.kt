@@ -216,7 +216,12 @@ data class DesktopConfig(
     val agyExecutablePath: String = "",
     val codexExecutablePath: String = "",
     val opencodeExecutablePath: String = "",
-    val defaultAgentModel: String = ""
+    val defaultAgentModel: String = "",
+    val windowWidth: Int = 1320,
+    val windowHeight: Int = 840,
+    val windowX: Int = -1,
+    val windowY: Int = -1,
+    val enableHarnessAuditLog: Boolean = true
 )
 
 data class WhatsNewHighlight(

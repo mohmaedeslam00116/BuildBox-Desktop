@@ -54,6 +54,14 @@ class AcpClient(
         private set
 
     @Volatile
+    var supportsSetMode: Boolean = false
+        private set
+
+    @Volatile
+    var availableModes: List<String> = emptyList()
+        private set
+
+    @Volatile
     var permissionMode: HarnessPermissionMode = HarnessPermissionMode.WORKSPACE_AUTO
 
     @Volatile
@@ -134,6 +142,8 @@ class AcpClient(
             val caps = resultObj.optJSONObject("agentCapabilities") ?: JSONObject()
             supportsLoadSession = caps.optBoolean("loadSession", false) ||
                 caps.optJSONObject("sessions")?.optBoolean("load", false) == true
+            supportsSetMode = caps.optBoolean("setMode", false) ||
+                caps.optJSONObject("sessions")?.optBoolean("setMode", false) == true
         }.onFailure {
             close()
         }
@@ -172,8 +182,41 @@ class AcpClient(
                 val err = resp.optJSONObject("error")?.optString("message", "فشل إنشاء جلسة ACP") ?: "فشل إنشاء جلسة ACP"
                 error(err)
             }
+            val modesObj = resp.optJSONObject("result")?.optJSONObject("modes")
+            val modesArr = modesObj?.optJSONArray("availableModes")
+            if (modesArr != null) {
+                availableModes = (0 until modesArr.length()).mapNotNull { i ->
+                    modesArr.optJSONObject(i)?.optString("id", "")?.takeIf { it.isNotBlank() }
+                }
+                if (availableModes.isNotEmpty()) supportsSetMode = true
+            }
             currentAcpSessionId = sid
             sid
+        }
+    }
+
+    suspend fun setMode(mode: HarnessPermissionMode): Result<Unit> = withContext(Dispatchers.IO) {
+        val sid = currentAcpSessionId ?: return@withContext Result.success(Unit)
+        if (!supportsSetMode && availableModes.isEmpty()) {
+            return@withContext Result.success(Unit)
+        }
+        val candidateIds = when (mode) {
+            HarnessPermissionMode.SAFE_READ_ONLY -> listOf("plan", "read-only", "safe")
+            HarnessPermissionMode.WORKSPACE_AUTO -> listOf("auto", "accept-edits", "default")
+            HarnessPermissionMode.FULL_BYPASS -> listOf("bypassPermissions", "yolo", "auto")
+        }
+        val chosen = availableModes.firstOrNull { m -> candidateIds.any { it.equals(m, ignoreCase = true) } }
+            ?: candidateIds.first()
+        runCatching {
+            sendRequest(
+                "session/set_mode",
+                JSONObject().apply {
+                    put("sessionId", sid)
+                    put("modeId", chosen)
+                },
+                timeoutMs = 5_000L
+            )
+            Unit
         }
     }
 
@@ -457,14 +500,20 @@ class AcpClient(
         sendRpcResult(reqIdAny, JSONObject().apply { put("outcome", outcomeObj) })
     }
 
-    private fun isInsideWorkspace(pathStr: String): File? {
-        if (workspacePath.isBlank()) return null
-        return runCatching {
-            val root = File(workspacePath).canonicalFile
-            val target = File(pathStr).canonicalFile
-            if (target.path == root.path || target.path.startsWith(root.path + File.separator)) target else null
-        }.getOrNull()
+    companion object {
+        fun validateWorkspaceFilePath(workspacePath: String, pathStr: String): File? {
+            if (workspacePath.isBlank() || pathStr.isBlank()) return null
+            val rawFile = File(pathStr)
+            if (!rawFile.isAbsolute) return null
+            return runCatching {
+                val root = File(workspacePath).canonicalFile
+                val target = rawFile.canonicalFile
+                if (target.path == root.path || target.path.startsWith(root.path + File.separator)) target else null
+            }.getOrNull()
+        }
     }
+
+    private fun isInsideWorkspace(pathStr: String): File? = validateWorkspaceFilePath(workspacePath, pathStr)
 
     private fun handleReadTextFile(reqIdAny: Any?, params: JSONObject) {
         val pathStr = params.optString("path", "")
@@ -475,7 +524,12 @@ class AcpClient(
         }
         runCatching {
             val allLines = target.readLines(Charsets.UTF_8)
-            val startLine = (params.optInt("line", 1) - 1).coerceAtLeast(0)
+            val requestedLine = params.optInt("line", 1)
+            if (requestedLine < 1) {
+                sendRpcError(reqIdAny, -32602, "ACP line numbers are 1-indexed (received $requestedLine)")
+                return
+            }
+            val startLine = requestedLine - 1
             val limit = params.optInt("limit", allLines.size).coerceAtLeast(1)
             val slice = allLines.drop(startLine).take(limit).joinToString("\n")
             sendRpcResult(reqIdAny, JSONObject().apply { put("content", slice) })

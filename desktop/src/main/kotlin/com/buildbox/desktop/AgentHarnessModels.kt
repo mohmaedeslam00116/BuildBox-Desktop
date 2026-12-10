@@ -96,6 +96,19 @@ enum class ToolCallStatus {
     FAILED
 }
 
+enum class MessageFeedback {
+    NONE,
+    HELPFUL,
+    NEEDS_WORK
+}
+
+enum class FailureRecoveryAction {
+    NONE,
+    RETRY_LAST,
+    SWITCH_SAFE_MODE,
+    OPEN_CLI_SETTINGS
+}
+
 data class PermissionOption(
     val optionId: String,
     val name: String,
@@ -132,7 +145,10 @@ sealed class AgentTimelineItem {
         val isStreaming: Boolean = false,
         val provider: CliProvider,
         val model: String = "",
-        val tokensSummary: String = ""
+        val tokensSummary: String = "",
+        val feedback: MessageFeedback = MessageFeedback.NONE,
+        val feedbackNote: String = "",
+        val sources: List<String> = emptyList()
     ) : AgentTimelineItem()
 
     data class ToolCallItem(
@@ -147,7 +163,9 @@ sealed class AgentTimelineItem {
         override val id: String,
         val title: String,
         val detail: String,
-        val isError: Boolean = false
+        val isError: Boolean = false,
+        val nextStepHint: String = "",
+        val recoveryAction: FailureRecoveryAction = FailureRecoveryAction.NONE
     ) : AgentTimelineItem()
 }
 

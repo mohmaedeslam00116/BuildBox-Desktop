@@ -73,7 +73,12 @@ class GitHubDesktopClient {
                     agyExecutablePath = obj.optString("agyExecutablePath", ""),
                     codexExecutablePath = obj.optString("codexExecutablePath", ""),
                     opencodeExecutablePath = obj.optString("opencodeExecutablePath", ""),
-                    defaultAgentModel = obj.optString("defaultAgentModel", "")
+                    defaultAgentModel = obj.optString("defaultAgentModel", ""),
+                    windowWidth = obj.optInt("windowWidth", 1320).coerceIn(1060, 3840),
+                    windowHeight = obj.optInt("windowHeight", 840).coerceIn(680, 2160),
+                    windowX = obj.optInt("windowX", -1),
+                    windowY = obj.optInt("windowY", -1),
+                    enableHarnessAuditLog = obj.optBoolean("enableHarnessAuditLog", true)
                 )
             }
         } catch (_: Exception) {
@@ -112,6 +117,11 @@ class GitHubDesktopClient {
             put("codexExecutablePath", config.codexExecutablePath)
             put("opencodeExecutablePath", config.opencodeExecutablePath)
             put("defaultAgentModel", config.defaultAgentModel)
+            put("windowWidth", config.windowWidth)
+            put("windowHeight", config.windowHeight)
+            put("windowX", config.windowX)
+            put("windowY", config.windowY)
+            put("enableHarnessAuditLog", config.enableHarnessAuditLog)
         }
         configFile.writeText(obj.toString(2), Charsets.UTF_8)
     }

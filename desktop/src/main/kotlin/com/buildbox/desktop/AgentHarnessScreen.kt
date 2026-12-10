@@ -2,6 +2,10 @@ package com.buildbox.desktop
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ContextMenuArea
+import androidx.compose.foundation.ContextMenuItem
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.TooltipArea
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,6 +43,7 @@ import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FolderOpen
@@ -49,6 +54,9 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -58,10 +66,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -107,16 +118,29 @@ fun AgentHarnessScreen(
     onPushAndAutoHeal: () -> Unit,
     gitChanges: List<WorkspaceFileChange> = emptyList(),
     onRefreshGitChanges: () -> Unit = {},
+    autoHealStatus: AutoHealStatus = AutoHealStatus(),
+    traceEvents: List<HarnessTraceEvent> = emptyList(),
+    isAuditLogEnabled: Boolean = true,
+    onToggleAuditLog: () -> Unit = {},
+    onClearTraceEvents: () -> Unit = {},
+    onFeedbackMessage: (String, MessageFeedback, String) -> Unit = { _, _, _ -> },
+    onRevertFile: (WorkspaceFileChange) -> Unit = {},
+    onRevertAllChanges: () -> Unit = {},
+    onRecoveryAction: (FailureRecoveryAction) -> Unit = {},
+    onEditAndRetryPrompt: (String) -> Unit = {},
     onRefreshClis: () -> Unit,
     onOpenCliSettings: () -> Unit,
     onCopyText: (String) -> Unit
 ) {
     val listState = rememberLazyListState()
+    val uiScope = rememberCoroutineScope()
+    val showScrollToBottom by remember { derivedStateOf { listState.canScrollForward } }
     var showProviderMenu by remember { mutableStateOf(false) }
     var showModelMenu by remember { mutableStateOf(false) }
     var showPermissionMenu by remember { mutableStateOf(false) }
     var showRepoMenu by remember { mutableStateOf(false) }
     var showChangesDrawer by remember { mutableStateOf(false) }
+    var showTraceDrawer by remember { mutableStateOf(false) }
 
     val activeStatus = cliStatuses[session.provider]
     val isCliReady = activeStatus?.isInstalled == true
@@ -214,6 +238,44 @@ fun AgentHarnessScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (autoHealStatus.isActive) {
+                    Surface(
+                        color = DesktopColors.SelectedCardBg,
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, DesktopColors.BrandIndigoLight.copy(alpha = 0.6f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(10.dp), strokeWidth = 1.6.dp, color = DesktopColors.BrandIndigoLight)
+                            Text(
+                                "Auto-Heal ${autoHealStatus.attempt}/${autoHealStatus.maxAttempts}",
+                                color = DesktopColors.BrandIndigoLight,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.5.sp
+                            )
+                        }
+                    }
+                }
+                Surface(
+                    color = if (showTraceDrawer) DesktopColors.SelectedCardBg else DesktopColors.SurfaceVariant,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, DesktopColors.BorderSubtle),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable { showTraceDrawer = !showTraceDrawer }
+                ) {
+                    Text(
+                        "Trace (${traceEvents.size})",
+                        color = if (showTraceDrawer) DesktopColors.BrandIndigoLight else DesktopColors.TextSecondary,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.5.sp,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    )
+                }
                 if (session.workspacePath.isNotBlank()) {
                     Surface(
                         color = if (showChangesDrawer) DesktopColors.SelectedCardBg else DesktopColors.SurfaceVariant,
@@ -291,12 +353,22 @@ fun AgentHarnessScreen(
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold
                         )
-                        Text(
-                            "تحديث",
-                            color = DesktopColors.BrandIndigoLight,
-                            fontSize = 11.sp,
-                            modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { onRefreshGitChanges() }
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (gitChanges.isNotEmpty() && !session.isRunning) {
+                                Text(
+                                    "تراجع عن الكل",
+                                    color = DesktopColors.ErrorRed,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { onRevertAllChanges() }
+                                )
+                            }
+                            Text(
+                                "تحديث",
+                                color = DesktopColors.BrandIndigoLight,
+                                fontSize = 11.sp,
+                                modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { onRefreshGitChanges() }
+                            )
+                        }
                     }
                     if (gitChanges.isNotEmpty()) {
                         Row(
@@ -329,6 +401,116 @@ fun AgentHarnessScreen(
                                     ) {
                                         Text(ch.statusCode, color = badgeColor, fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                         Text("\u200E${ch.path}", color = DesktopColors.TextPrimary, fontFamily = FontFamily.Monospace, fontSize = 10.5.sp)
+                                        if (!session.isRunning) {
+                                            Icon(
+                                                Icons.Default.Undo,
+                                                "تراجع عن الملف",
+                                                tint = DesktopColors.TextMuted,
+                                                modifier = Modifier
+                                                    .size(12.dp)
+                                                    .pointerHoverIcon(PointerIcon.Hand)
+                                                    .clickable { onRevertFile(ch) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = DesktopColors.BorderSubtle, thickness = 1.dp)
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = showTraceDrawer) {
+            Surface(
+                color = DesktopColors.Surface,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "سجل التتبع والتدقيق (Observability & Audit Log)",
+                            color = DesktopColors.TextSecondary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Surface(
+                                color = if (isAuditLogEnabled) DesktopColors.SuccessContainer.copy(alpha = 0.6f) else DesktopColors.SurfaceVariant,
+                                shape = RoundedCornerShape(6.dp),
+                                border = BorderStroke(1.dp, if (isAuditLogEnabled) DesktopColors.SuccessGreen.copy(alpha = 0.4f) else DesktopColors.BorderSubtle),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .pointerHoverIcon(PointerIcon.Hand)
+                                    .clickable { onToggleAuditLog() }
+                            ) {
+                                Text(
+                                    if (isAuditLogEnabled) "التسجيل المحلي: مفعّل" else "التسجيل المحلي: متوقف",
+                                    color = if (isAuditLogEnabled) DesktopColors.SuccessGreen else DesktopColors.TextMuted,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                            if (traceEvents.isNotEmpty()) {
+                                Text(
+                                    "نسخ",
+                                    color = DesktopColors.BrandIndigoLight,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable {
+                                        val dump = traceEvents.joinToString("
+") {
+                                            "[${it.timestamp}] ${it.provider}/${it.transport} ${it.eventType}: ${it.detail}" +
+                                                (it.durationMs?.let { d -> " (${d}ms)" } ?: "")
+                                        }
+                                        onCopyText(dump)
+                                    }
+                                )
+                                Text(
+                                    "مسح",
+                                    color = DesktopColors.TextMuted,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { onClearTraceEvents() }
+                                )
+                            }
+                        }
+                    }
+                    if (traceEvents.isEmpty()) {
+                        Text("لا توجد أحداث مسجلة بعد.", color = DesktopColors.TextMuted, fontSize = 11.sp)
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 130.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            traceEvents.takeLast(8).reversed().forEach { ev ->
+                                val lvlColor = when (ev.level) {
+                                    TraceLevel.SUCCESS -> DesktopColors.SuccessGreen
+                                    TraceLevel.WARN -> DesktopColors.WarningAmber
+                                    TraceLevel.ERROR -> DesktopColors.ErrorRed
+                                    TraceLevel.INFO -> DesktopColors.BrandIndigoLight
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("\u200E${ev.eventType}", color = lvlColor, fontFamily = FontFamily.Monospace, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("\u200E${ev.detail}", color = DesktopColors.TextSecondary, fontFamily = FontFamily.Monospace, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    if (ev.durationMs != null) {
+                                        Text("\u200E${ev.durationMs}ms", color = DesktopColors.TextMuted, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
                                     }
                                 }
                             }
@@ -370,6 +552,18 @@ fun AgentHarnessScreen(
                             color = DesktopColors.TextSecondary,
                             fontSize = 13.sp
                         )
+                        Surface(
+                            color = DesktopColors.SurfaceVariant.copy(alpha = 0.55f),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, DesktopColors.BorderSubtle)
+                        ) {
+                            Text(
+                                "معايرة التحكم: وضع Safe للاستكشاف فقط، وضع Ask للموافقة قبل أي تعديل، وزر التراجع متاح دائماً لأي ملف معدّل.",
+                                color = DesktopColors.TextMuted,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
                     }
 
                     // Live CLI Providers Status Strip
@@ -493,11 +687,18 @@ fun AgentHarnessScreen(
                         ) {
                             Box(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
                                 when (item) {
-                                    is AgentTimelineItem.UserPromptItem -> UserPromptCard(item)
+                                    is AgentTimelineItem.UserPromptItem -> UserPromptCard(item, onEditAndRetryPrompt)
                                     is AgentTimelineItem.ThoughtItem -> ThoughtTimelineCard(item)
                                     is AgentTimelineItem.ToolCallItem -> ToolCallTimelineCard(item)
-                                    is AgentTimelineItem.AgentMessageItem -> AgentMessageCard(item, onCopyText)
-                                    is AgentTimelineItem.SystemNoticeItem -> SystemNoticeCard(item)
+                                    is AgentTimelineItem.AgentMessageItem -> AgentMessageCard(
+                                        item = item,
+                                        transportMode = session.transportMode,
+                                        onCopyText = onCopyText,
+                                        onFeedback = onFeedbackMessage,
+                                        onRetryLast = { onRecoveryAction(FailureRecoveryAction.RETRY_LAST) },
+                                        onNewSession = onNewSession
+                                    )
+                                    is AgentTimelineItem.SystemNoticeItem -> SystemNoticeCard(item, onRecoveryAction)
                                 }
                             }
                         }
@@ -510,6 +711,35 @@ fun AgentHarnessScreen(
                     style = desktopScrollbarStyle(),
                     modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 8.dp, horizontal = 4.dp)
                 )
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showScrollToBottom,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
+                ) {
+                    Surface(
+                        color = DesktopColors.SurfaceVariant,
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, DesktopColors.BrandIndigo.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .clickable {
+                                uiScope.launch {
+                                    if (session.items.isNotEmpty()) {
+                                        listState.animateScrollToItem(session.items.lastIndex)
+                                    }
+                                }
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(Icons.Default.KeyboardArrowDown, null, tint = DesktopColors.BrandIndigoLight, modifier = Modifier.size(14.dp))
+                            Text("الانتقال للأسفل", color = DesktopColors.TextPrimary, fontSize = 11.sp)
+                        }
+                    }
+                }
             }
         }
 
@@ -1068,7 +1298,10 @@ fun AgentHarnessScreen(
 }
 
 @Composable
-private fun UserPromptCard(item: AgentTimelineItem.UserPromptItem) {
+private fun UserPromptCard(
+    item: AgentTimelineItem.UserPromptItem,
+    onEditAndRetry: (String) -> Unit
+) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.End
@@ -1104,6 +1337,15 @@ private fun UserPromptCard(item: AgentTimelineItem.UserPromptItem) {
                             fontFamily = FontFamily.Monospace
                         )
                     }
+                    Icon(
+                        Icons.Default.Edit,
+                        "تعديل وإعادة الإرسال",
+                        tint = DesktopColors.TextMuted,
+                        modifier = Modifier
+                            .size(13.dp)
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .clickable { onEditAndRetry(item.text) }
+                    )
                 }
             }
         }
@@ -1194,82 +1436,170 @@ private fun ToolCallTimelineCard(item: AgentTimelineItem.ToolCallItem) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AgentMessageCard(
     item: AgentTimelineItem.AgentMessageItem,
-    onCopyText: (String) -> Unit
+    transportMode: HarnessTransportMode,
+    onCopyText: (String) -> Unit,
+    onFeedback: (String, MessageFeedback, String) -> Unit,
+    onRetryLast: () -> Unit,
+    onNewSession: () -> Unit
 ) {
-    Surface(
-        color = DesktopColors.Surface.copy(alpha = 0.72f),
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, DesktopColors.Border),
-        modifier = Modifier.fillMaxWidth()
+    ContextMenuArea(
+        items = {
+            listOf(
+                ContextMenuItem("نسخ الرد") { onCopyText(item.text) },
+                ContextMenuItem("إعادة المحاولة") { onRetryLast() },
+                ContextMenuItem("جلسة جديدة") { onNewSession() }
+            )
+        }
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        Surface(
+            color = DesktopColors.Surface.copy(alpha = 0.72f),
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, DesktopColors.Border),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (item.isStreaming) {
-                        PulsingStatusDot(Color(item.provider.accentHex), size = 7.dp)
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(Color(item.provider.accentHex))
-                        )
-                    }
-                    Text(
-                        "\u200E${item.provider.shortLabel}",
-                        color = DesktopColors.TextPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp
-                    )
-                    if (item.model.isNotBlank() && item.model != "auto") {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (item.isStreaming) {
+                            PulsingStatusDot(Color(item.provider.accentHex), size = 7.dp)
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(item.provider.accentHex))
+                            )
+                        }
                         Text(
-                            "\u200E· ${item.model}",
-                            color = DesktopColors.TextMuted,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.5.sp
+                            "\u200E${item.provider.shortLabel}",
+                            color = DesktopColors.TextPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp
                         )
+                        if (item.model.isNotBlank() && item.model != "auto") {
+                            Text(
+                                "\u200E· ${item.model}",
+                                color = DesktopColors.TextMuted,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.5.sp
+                            )
+                        }
+                        if (!item.isStreaming && item.text.isNotBlank()) {
+                            Surface(
+                                color = DesktopColors.SurfaceVariant,
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, DesktopColors.BorderSubtle)
+                            ) {
+                                Text(
+                                    if (item.sources.isNotEmpty()) "مستند على ${item.sources.size} أدوات/ملفات" else if (transportMode == HarnessTransportMode.ACP_PERSISTENT) "بث ACP" else "بث JSON",
+                                    color = DesktopColors.TextMuted,
+                                    fontSize = 9.5.sp,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                    if (item.text.isNotBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (!item.isStreaming) {
+                                Icon(
+                                    Icons.Default.ThumbUp,
+                                    "مفيد",
+                                    tint = if (item.feedback == MessageFeedback.HELPFUL) DesktopColors.SuccessGreen else DesktopColors.TextMuted,
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .pointerHoverIcon(PointerIcon.Hand)
+                                        .clickable { onFeedback(item.id, MessageFeedback.HELPFUL, "helpful") }
+                                )
+                                Icon(
+                                    Icons.Default.ThumbDown,
+                                    "يحتاج تحسين",
+                                    tint = if (item.feedback == MessageFeedback.NEEDS_WORK) DesktopColors.WarningAmber else DesktopColors.TextMuted,
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .pointerHoverIcon(PointerIcon.Hand)
+                                        .clickable { onFeedback(item.id, MessageFeedback.NEEDS_WORK, "needs_work") }
+                                )
+                            }
+                            Icon(
+                                Icons.Default.ContentCopy,
+                                "نسخ الرد",
+                                tint = DesktopColors.TextMuted,
+                                modifier = Modifier
+                                    .size(15.dp)
+                                    .pointerHoverIcon(PointerIcon.Hand)
+                                    .clickable { onCopyText(item.text) }
+                            )
+                        }
                     }
                 }
-                if (item.text.isNotBlank()) {
-                    Icon(
-                        Icons.Default.ContentCopy,
-                        "نسخ الرد",
-                        tint = DesktopColors.TextMuted,
-                        modifier = Modifier
-                            .size(15.dp)
-                            .pointerHoverIcon(PointerIcon.Hand)
-                            .clickable { onCopyText(item.text) }
+
+                SelectionContainer {
+                    Text(
+                        text = item.text.ifBlank { if (item.isStreaming) "جاري التفكير والتنفيذ..." else "" },
+                        color = DesktopColors.TextPrimary,
+                        fontSize = 13.5.sp,
+                        lineHeight = 20.sp
                     )
                 }
-            }
 
-            SelectionContainer {
-                Text(
-                    text = item.text.ifBlank { if (item.isStreaming) "جاري التفكير والتنفيذ..." else "" },
-                    color = DesktopColors.TextPrimary,
-                    fontSize = 13.5.sp,
-                    lineHeight = 20.sp
-                )
+                if (item.sources.isNotEmpty() && !item.isStreaming) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        item.sources.take(8).forEach { src ->
+                            Surface(
+                                color = DesktopColors.Background,
+                                shape = RoundedCornerShape(6.dp),
+                                border = BorderStroke(1.dp, DesktopColors.BorderSubtle)
+                            ) {
+                                Text(
+                                    "\u200E$src",
+                                    color = DesktopColors.TextSecondary,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (item.feedback != MessageFeedback.NONE) {
+                    Text(
+                        "تم حفظ تقييمك محلياً — سيساعد ذلك في تحسين توجيهات الوكيل.",
+                        color = DesktopColors.TextMuted,
+                        fontSize = 10.sp
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun SystemNoticeCard(item: AgentTimelineItem.SystemNoticeItem) {
+private fun SystemNoticeCard(
+    item: AgentTimelineItem.SystemNoticeItem,
+    onRecoveryAction: (FailureRecoveryAction) -> Unit
+) {
     Surface(
         color = if (item.isError) DesktopColors.ErrorContainer else DesktopColors.Surface,
         shape = RoundedCornerShape(10.dp),
@@ -1281,7 +1611,7 @@ private fun SystemNoticeCard(item: AgentTimelineItem.SystemNoticeItem) {
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Text(
                 item.title,
@@ -1296,6 +1626,28 @@ private fun SystemNoticeCard(item: AgentTimelineItem.SystemNoticeItem) {
                         color = DesktopColors.TextSecondary,
                         fontSize = 11.5.sp,
                         fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+            if (item.nextStepHint.isNotBlank()) {
+                Text(
+                    item.nextStepHint,
+                    color = DesktopColors.TextPrimary,
+                    fontSize = 11.5.sp
+                )
+            }
+            if (item.recoveryAction != FailureRecoveryAction.NONE) {
+                val actionLabel = when (item.recoveryAction) {
+                    FailureRecoveryAction.RETRY_LAST -> "إعادة المحاولة"
+                    FailureRecoveryAction.SWITCH_SAFE_MODE -> "التبديل إلى Safe Mode"
+                    FailureRecoveryAction.OPEN_CLI_SETTINGS -> "فتح إعدادات CLI"
+                    FailureRecoveryAction.NONE -> ""
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DesktopOutlinedButton(
+                        text = actionLabel,
+                        icon = Icons.Default.Refresh,
+                        onClick = { onRecoveryAction(item.recoveryAction) }
                     )
                 }
             }

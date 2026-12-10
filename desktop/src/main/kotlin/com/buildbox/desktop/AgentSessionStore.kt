@@ -44,7 +44,14 @@ object AgentSessionStore {
                             isStreaming = false,
                             provider = CliProvider.fromIdOrName(it.optString("provider", "ANTIGRAVITY")),
                             model = it.optString("model", ""),
-                            tokensSummary = it.optString("tokensSummary", "")
+                            tokensSummary = it.optString("tokensSummary", ""),
+                            feedback = runCatching {
+                                MessageFeedback.valueOf(it.optString("feedback", MessageFeedback.NONE.name))
+                            }.getOrDefault(MessageFeedback.NONE),
+                            feedbackNote = it.optString("feedbackNote", ""),
+                            sources = it.optJSONArray("sources")?.let { sArr ->
+                                (0 until sArr.length()).mapNotNull { k -> sArr.optString(k).takeIf { v -> v.isNotBlank() } }
+                            } ?: emptyList()
                         )
                         "tool" -> AgentTimelineItem.ToolCallItem(
                             id = id,
@@ -59,7 +66,11 @@ object AgentSessionStore {
                             id = id,
                             title = it.optString("title", ""),
                             detail = it.optString("detail", ""),
-                            isError = it.optBoolean("isError", false)
+                            isError = it.optBoolean("isError", false),
+                            nextStepHint = it.optString("nextStepHint", ""),
+                            recoveryAction = runCatching {
+                                FailureRecoveryAction.valueOf(it.optString("recoveryAction", FailureRecoveryAction.NONE.name))
+                            }.getOrDefault(FailureRecoveryAction.NONE)
                         )
                         else -> null
                     }
@@ -114,6 +125,9 @@ object AgentSessionStore {
                             o.put("provider", item.provider.name)
                             o.put("model", item.model)
                             o.put("tokensSummary", item.tokensSummary)
+                            o.put("feedback", item.feedback.name)
+                            o.put("feedbackNote", item.feedbackNote)
+                            o.put("sources", JSONArray(item.sources.take(12)))
                         }
                         is AgentTimelineItem.ToolCallItem -> {
                             o.put("kind", "tool")
@@ -127,6 +141,8 @@ object AgentSessionStore {
                             o.put("title", item.title)
                             o.put("detail", item.detail)
                             o.put("isError", item.isError)
+                            o.put("nextStepHint", item.nextStepHint)
+                            o.put("recoveryAction", item.recoveryAction.name)
                         }
                     }
                     itemsArr.put(o)
@@ -179,4 +195,48 @@ object AgentSessionStore {
             emptyList()
         }
     }
+
+    suspend fun revertWorkspaceFile(workspacePath: String, relativePath: String, statusCode: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val root = File(workspacePath).canonicalFile
+                require(root.exists() && root.isDirectory) { "مسار المشروع غير صالح." }
+                val target = File(root, relativePath).canonicalFile
+                require(target.path.startsWith(root.path + File.separator)) { "تم حظر مسار غير آمن خارج مجلد المشروع." }
+
+                if (statusCode == "??") {
+                    if (target.exists()) {
+                        if (target.isDirectory) target.deleteRecursively() else target.delete()
+                    }
+                    "تم حذف الملف الجديد: $relativePath"
+                } else {
+                    val proc = ProcessBuilder("git", "checkout", "--", relativePath)
+                        .directory(root)
+                        .redirectErrorStream(true)
+                        .start()
+                    val out = proc.inputStream.bufferedReader(Charsets.UTF_8).readText()
+                    if (!proc.waitFor(5, TimeUnit.SECONDS) || proc.exitValue() != 0) {
+                        error(out.ifBlank { "تعذر التراجع عن $relativePath" })
+                    }
+                    "تم التراجع عن تعديلات: $relativePath"
+                }
+            }
+        }
+
+    suspend fun revertAllWorkspaceChanges(workspacePath: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val root = File(workspacePath).canonicalFile
+                require(root.exists() && root.isDirectory) { "مسار المشروع غير صالح." }
+                val proc = ProcessBuilder("git", "checkout", "--", ".")
+                    .directory(root)
+                    .redirectErrorStream(true)
+                    .start()
+                val out = proc.inputStream.bufferedReader(Charsets.UTF_8).readText()
+                if (!proc.waitFor(6, TimeUnit.SECONDS) || proc.exitValue() != 0) {
+                    error(out.ifBlank { "تعذر التراجع عن التعديلات" })
+                }
+                "تمت استعادة كافة الملفات المتتبعة إلى آخر Commit."
+            }
+        }
 }

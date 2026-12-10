@@ -68,10 +68,29 @@ fun main() = application {
     } catch (_: Exception) {
     }
 
+    val startupConfig = remember { GitHubDesktopClient().loadConfig() }
     val windowState = rememberWindowState(
-        size = DpSize(1320.dp, 840.dp),
-        position = WindowPosition(Alignment.Center)
+        size = DpSize(startupConfig.windowWidth.dp, startupConfig.windowHeight.dp),
+        position = if (startupConfig.windowX >= 0 && startupConfig.windowY >= 0) {
+            WindowPosition(startupConfig.windowX.dp, startupConfig.windowY.dp)
+        } else {
+            WindowPosition(Alignment.Center)
+        }
     )
+    LaunchedEffect(windowState.size, windowState.position) {
+        delay(500L)
+        val w = windowState.size.width.value.toInt().coerceIn(1060, 3840)
+        val h = windowState.size.height.value.toInt().coerceIn(680, 2160)
+        val pos = windowState.position
+        val latest = GitHubDesktopClient().loadConfig()
+        val nextX = if (pos is WindowPosition.Absolute) pos.x.value.toInt() else latest.windowX
+        val nextY = if (pos is WindowPosition.Absolute) pos.y.value.toInt() else latest.windowY
+        if (latest.windowWidth != w || latest.windowHeight != h || latest.windowX != nextX || latest.windowY != nextY) {
+            GitHubDesktopClient().saveConfig(
+                latest.copy(windowWidth = w, windowHeight = h, windowX = nextX, windowY = nextY)
+            )
+        }
+    }
 
     val logoBitmap = remember { loadBuildBoxLogo() }
     val logoPainter = remember(logoBitmap) { logoBitmap?.let { BitmapPainter(it) } }
@@ -259,6 +278,9 @@ fun BuildBoxDesktopApp(
     val scope = rememberCoroutineScope()
 
     var config by remember { mutableStateOf(client.loadConfig()) }
+    LaunchedEffect(config.enableHarnessAuditLog) {
+        HarnessObservability.isAuditEnabled = config.enableHarnessAuditLog
+    }
     var tokenInput by remember { mutableStateOf(config.token) }
     var oauthClientIdInput by remember {
         mutableStateOf(config.oauthClientId.ifBlank { BuildDesktopConfig.OAUTH_CLIENT_ID })
@@ -308,6 +330,27 @@ fun BuildBoxDesktopApp(
     var activeAgentSessionId by remember { mutableStateOf(agentSessions.first().id) }
     val activeAgentSession = agentSessions.firstOrNull { it.id == activeAgentSessionId } ?: agentSessions.first()
     var gitChanges by remember { mutableStateOf<List<WorkspaceFileChange>>(emptyList()) }
+    var traceEvents by remember { mutableStateOf<List<HarnessTraceEvent>>(emptyList()) }
+    var autoHealStatus by remember { mutableStateOf(AutoHealStatus()) }
+
+    fun recordTrace(
+        sess: AgentSession,
+        eventType: String,
+        detail: String,
+        durationMs: Long? = null,
+        level: TraceLevel = TraceLevel.INFO
+    ) {
+        val ev = HarnessObservability.record(
+            sessionId = sess.id,
+            provider = sess.provider,
+            transport = sess.transportMode,
+            eventType = eventType,
+            detail = detail,
+            durationMs = durationMs,
+            level = level
+        )
+        traceEvents = (traceEvents + ev).takeLast(120)
+    }
 
     fun refreshGitChanges(path: String = activeAgentSession.workspacePath) {
         scope.launch {
@@ -363,6 +406,13 @@ fun BuildBoxDesktopApp(
 
     fun resolveActivePermission(requestId: String, optionId: String?) {
         val sess = activeAgentSession
+        val permTitle = sess.pendingPermission?.toolTitle ?: requestId
+        recordTrace(
+            sess,
+            "permission.decision",
+            "$permTitle -> ${optionId ?: "cancelled"}",
+            level = if (optionId != null) TraceLevel.SUCCESS else TraceLevel.WARN
+        )
         val clientAcp = acpClients[acpKeyFor(sess)]
         clientAcp?.resolvePermission(requestId, optionId)
         updateActiveSession { it.copy(pendingPermission = null) }
@@ -415,9 +465,12 @@ fun BuildBoxDesktopApp(
         activeAgentSessionId = next.id
     }
 
-    fun runAgentPrompt(promptText: String) {
+    suspend fun runAgentPromptAwait(
+        promptText: String,
+        displayPrompt: String = promptText.trim()
+    ): Boolean {
         val cleanPrompt = promptText.trim()
-        if (cleanPrompt.isEmpty() || activeAgentSession.isRunning) return
+        if (cleanPrompt.isEmpty() || activeAgentSession.isRunning) return false
 
         val sessSnapshot = activeAgentSession
         val status = cliStatuses[sessSnapshot.provider]
@@ -428,6 +481,7 @@ fun BuildBoxDesktopApp(
             )
 
         if (exePath.isNullOrBlank()) {
+            recordTrace(sessSnapshot, "cli.missing", "${sessSnapshot.provider.binaryName} not found", level = TraceLevel.ERROR)
             updateActiveSession { s ->
                 s.copy(
                     items = s.items + AgentTimelineItem.SystemNoticeItem(
@@ -439,14 +493,26 @@ fun BuildBoxDesktopApp(
                 )
             }
             pushToast("${sessSnapshot.provider.shortLabel} غير مثبّت على الجهاز", ToastType.ERROR)
-            return
+            return false
         }
 
         harnessComposerText = ""
+        val turnStartMs = System.currentTimeMillis()
         val userItemId = "usr-${System.nanoTime()}"
         val msgItemId = "msg-${System.nanoTime()}"
+        val thoughtItemId = "thought-${System.nanoTime()}"
+        val turnSources = java.util.Collections.synchronizedSet(linkedSetOf<String>())
         val nowStr = java.time.LocalTime.now().toString().take(8)
-        val autoTitle = if (sessSnapshot.items.isEmpty()) cleanPrompt.take(34) else sessSnapshot.title
+        val autoTitle = if (sessSnapshot.items.isEmpty()) displayPrompt.take(34) else sessSnapshot.title
+
+        // KV-cache-friendly tail status block appended strictly at the end
+        val promptWithTail = cleanPrompt + HarnessObservability.buildTailStatusContext(
+            session = sessSnapshot,
+            gitChangesCount = gitChanges.size,
+            autoHeal = autoHealStatus
+        )
+
+        recordTrace(sessSnapshot, "turn.start", displayPrompt.take(100))
 
         updateActiveSession { s ->
             s.copy(
@@ -456,7 +522,7 @@ fun BuildBoxDesktopApp(
                 items = s.items + listOf(
                     AgentTimelineItem.UserPromptItem(
                         id = userItemId,
-                        text = cleanPrompt,
+                        text = displayPrompt,
                         timestamp = nowStr,
                         provider = sessSnapshot.provider,
                         workspacePath = sessSnapshot.workspacePath
@@ -472,8 +538,6 @@ fun BuildBoxDesktopApp(
             )
         }
 
-        val thoughtItemId = "thought-${System.nanoTime()}"
-
         fun handleHarnessEvent(ev: HarnessStreamEvent) {
             scope.launch(Dispatchers.Main) {
                 when (ev) {
@@ -481,6 +545,7 @@ fun BuildBoxDesktopApp(
                         updateActiveSession { s -> s.copy(cliSessionId = ev.cliSessionId) }
                     }
                     is HarnessStreamEvent.TransportChanged -> {
+                        recordTrace(sessSnapshot, "transport.selected", ev.mode.label)
                         updateActiveSession { s -> s.copy(transportMode = ev.mode) }
                     }
                     is HarnessStreamEvent.ThoughtDelta -> {
@@ -513,6 +578,9 @@ fun BuildBoxDesktopApp(
                         }
                     }
                     is HarnessStreamEvent.ToolStarted -> {
+                        val srcLabel = if (ev.detail.isNotBlank()) "${ev.toolName}: ${ev.detail.take(40)}" else ev.toolName
+                        turnSources.add(srcLabel)
+                        recordTrace(sessSnapshot, "tool.start", "${ev.toolName} ${ev.detail}".trim())
                         val toolId = "tool-${ev.callId}"
                         updateActiveSession { s ->
                             val already = s.items.any { it.id == toolId }
@@ -536,6 +604,12 @@ fun BuildBoxDesktopApp(
                         }
                     }
                     is HarnessStreamEvent.ToolFinished -> {
+                        recordTrace(
+                            sessSnapshot,
+                            "tool.end",
+                            ev.callId,
+                            level = if (ev.success) TraceLevel.SUCCESS else TraceLevel.ERROR
+                        )
                         val toolId = "tool-${ev.callId}"
                         updateActiveSession { s ->
                             s.copy(
@@ -551,16 +625,21 @@ fun BuildBoxDesktopApp(
                         }
                     }
                     is HarnessStreamEvent.UsageReported -> {
+                        recordTrace(sessSnapshot, "usage.reported", ev.summary)
                         updateActiveSession { s -> s.copy(totalTokensText = ev.summary) }
                     }
                     is HarnessStreamEvent.ErrorNotice -> {
+                        recordTrace(sessSnapshot, "agent.notice", ev.message, level = TraceLevel.WARN)
+                        val classified = HarnessObservability.classifyFailure(ev.message, sessSnapshot.provider)
                         updateActiveSession { s ->
                             s.copy(
                                 items = s.items + AgentTimelineItem.SystemNoticeItem(
                                     id = "err-${System.nanoTime()}",
-                                    title = "ملاحظة من ${sessSnapshot.provider.shortLabel}",
-                                    detail = ev.message,
-                                    isError = true
+                                    title = classified.title,
+                                    detail = classified.detail,
+                                    isError = true,
+                                    nextStepHint = classified.nextStepHint,
+                                    recoveryAction = classified.recoveryAction
                                 )
                             )
                         }
@@ -569,88 +648,107 @@ fun BuildBoxDesktopApp(
             }
         }
 
-        scope.launch {
-            var acpSucceeded = false
-            val acpCmd = CliHarnessRunner.buildAcpLaunchCommand(
-                provider = sessSnapshot.provider,
-                executablePath = exePath,
-                acpCommandPath = status?.acpCommandPath.orEmpty(),
-                workspacePath = sessSnapshot.workspacePath
-            )
+        var turnSucceeded = false
+        var acpAttemptedAndDone = false
+        val acpCmd = CliHarnessRunner.buildAcpLaunchCommand(
+            provider = sessSnapshot.provider,
+            executablePath = exePath,
+            acpCommandPath = status?.acpCommandPath.orEmpty(),
+            workspacePath = sessSnapshot.workspacePath
+        )
 
-            if (acpCmd != null) {
-                val key = acpKeyFor(sessSnapshot)
-                val acp = acpClients.getOrPut(key) {
-                    AcpClient(
-                        provider = sessSnapshot.provider,
-                        launchCommand = acpCmd,
-                        workspacePath = sessSnapshot.workspacePath
-                    )
+        if (acpCmd != null) {
+            val key = acpKeyFor(sessSnapshot)
+            val acp = acpClients.getOrPut(key) {
+                AcpClient(
+                    provider = sessSnapshot.provider,
+                    launchCommand = acpCmd,
+                    workspacePath = sessSnapshot.workspacePath
+                )
+            }
+            acp.permissionMode = sessSnapshot.permissionMode
+            acp.onStreamEvent = ::handleHarnessEvent
+            acp.onPermissionRequested = { req ->
+                scope.launch(Dispatchers.Main) {
+                    recordTrace(sessSnapshot, "permission.request", req.toolTitle, level = TraceLevel.WARN)
+                    updateActiveSession { it.copy(pendingPermission = req) }
                 }
-                acp.permissionMode = sessSnapshot.permissionMode
-                acp.onStreamEvent = ::handleHarnessEvent
-                acp.onPermissionRequested = { req ->
-                    scope.launch(Dispatchers.Main) {
-                        updateActiveSession { it.copy(pendingPermission = req) }
-                    }
-                }
+            }
 
-                val connRes = acp.ensureConnected()
-                if (connRes.isSuccess) {
-                    val sidRes = acp.ensureSession(if (sessSnapshot.continueSession) sessSnapshot.cliSessionId else null)
-                    if (sidRes.isSuccess) {
-                        val sid = sidRes.getOrThrow()
-                        handleHarnessEvent(HarnessStreamEvent.TransportChanged(HarnessTransportMode.ACP_PERSISTENT))
-                        handleHarnessEvent(HarnessStreamEvent.SessionStarted(sid))
-                        val promptRes = acp.sendPrompt(sid, cleanPrompt, sessSnapshot.model)
-                        acpSucceeded = true
-                        promptRes.onFailure { err ->
-                            handleHarnessEvent(HarnessStreamEvent.ErrorNotice(err.message ?: "توقفت جولة ACP"))
-                        }
-                    } else {
-                        acp.close()
-                        acpClients.remove(key)
+            val connRes = acp.ensureConnected()
+            if (connRes.isSuccess) {
+                val sidRes = acp.ensureSession(if (sessSnapshot.continueSession) sessSnapshot.cliSessionId else null)
+                if (sidRes.isSuccess) {
+                    val sid = sidRes.getOrThrow()
+                    acp.setMode(sessSnapshot.permissionMode)
+                    handleHarnessEvent(HarnessStreamEvent.TransportChanged(HarnessTransportMode.ACP_PERSISTENT))
+                    handleHarnessEvent(HarnessStreamEvent.SessionStarted(sid))
+                    val promptRes = acp.sendPrompt(sid, promptWithTail, sessSnapshot.model)
+                    acpAttemptedAndDone = true
+                    turnSucceeded = promptRes.isSuccess
+                    promptRes.onFailure { err ->
+                        handleHarnessEvent(HarnessStreamEvent.ErrorNotice(err.message ?: "توقفت جولة ACP"))
                     }
                 } else {
                     acp.close()
                     acpClients.remove(key)
                 }
+            } else {
+                acp.close()
+                acpClients.remove(key)
             }
+        }
 
-            if (!acpSucceeded) {
-                handleHarnessEvent(HarnessStreamEvent.TransportChanged(HarnessTransportMode.HEADLESS_FALLBACK))
-                val result = CliHarnessRunner.runPromptStreaming(
-                    provider = sessSnapshot.provider,
-                    executablePath = exePath,
-                    prompt = cleanPrompt,
-                    model = sessSnapshot.model,
-                    permissionMode = sessSnapshot.permissionMode,
-                    workspacePath = sessSnapshot.workspacePath,
-                    continueSession = sessSnapshot.continueSession,
-                    cliSessionId = sessSnapshot.cliSessionId,
-                    onProcessStarted = { proc ->
-                        scope.launch(Dispatchers.Main) { activeCliProcess = proc }
-                    },
-                    onEvent = ::handleHarnessEvent
-                )
-                result.onFailure { err ->
-                    handleHarnessEvent(HarnessStreamEvent.ErrorNotice(err.message ?: "فشل تشغيل الوكيل"))
+        if (!acpAttemptedAndDone) {
+            handleHarnessEvent(HarnessStreamEvent.TransportChanged(HarnessTransportMode.HEADLESS_FALLBACK))
+            val result = CliHarnessRunner.runPromptStreaming(
+                provider = sessSnapshot.provider,
+                executablePath = exePath,
+                prompt = promptWithTail,
+                model = sessSnapshot.model,
+                permissionMode = sessSnapshot.permissionMode,
+                workspacePath = sessSnapshot.workspacePath,
+                continueSession = sessSnapshot.continueSession,
+                cliSessionId = sessSnapshot.cliSessionId,
+                onProcessStarted = { proc ->
+                    scope.launch(Dispatchers.Main) { activeCliProcess = proc }
+                },
+                onEvent = ::handleHarnessEvent
+            )
+            turnSucceeded = result.getOrNull() == 0
+            result.onFailure { err ->
+                handleHarnessEvent(HarnessStreamEvent.ErrorNotice(err.message ?: "فشل تشغيل الوكيل"))
+            }
+        }
+
+        val elapsed = System.currentTimeMillis() - turnStartMs
+        recordTrace(
+            sessSnapshot,
+            "turn.end",
+            if (turnSucceeded) "completed" else "failed_or_interrupted",
+            durationMs = elapsed,
+            level = if (turnSucceeded) TraceLevel.SUCCESS else TraceLevel.WARN
+        )
+
+        activeCliProcess = null
+        refreshGitChanges(sessSnapshot.workspacePath)
+        updateActiveSession { s ->
+            s.copy(
+                isRunning = false,
+                pendingPermission = null,
+                items = s.items.map { item ->
+                    if (item is AgentTimelineItem.AgentMessageItem && item.id == msgItemId) {
+                        item.copy(isStreaming = false, sources = turnSources.toList())
+                    } else item
                 }
-            }
+            )
+        }
+        return turnSucceeded
+    }
 
-            activeCliProcess = null
-            refreshGitChanges(sessSnapshot.workspacePath)
-            updateActiveSession { s ->
-                s.copy(
-                    isRunning = false,
-                    pendingPermission = null,
-                    items = s.items.map { item ->
-                        if (item is AgentTimelineItem.AgentMessageItem && item.id == msgItemId) {
-                            item.copy(isStreaming = false)
-                        } else item
-                    }
-                )
-            }
+    fun runAgentPrompt(promptText: String) {
+        scope.launch {
+            runAgentPromptAwait(promptText)
         }
     }
 
@@ -762,6 +860,7 @@ fun BuildBoxDesktopApp(
                 showCommandPalette -> showCommandPalette = false
                 showWhatsNewModal -> dismissWhatsNewModal()
                 showUpdateModal && updateProgress == null -> showUpdateModal = false
+                selectedTab == DesktopTab.AGENT_HARNESS && activeAgentSession.isRunning -> stopActiveCliProcess()
             }
         }
     }
@@ -1404,6 +1503,10 @@ fun BuildBoxDesktopApp(
                                         },
                                         onSelectPermissionMode = { mode ->
                                             updateActiveSession { it.copy(permissionMode = mode) }
+                                            acpClients[acpKeyFor(activeAgentSession)]?.let { acp ->
+                                                acp.permissionMode = mode
+                                                scope.launch { acp.setMode(mode) }
+                                            }
                                         },
                                         onToggleContinueSession = {
                                             updateActiveSession { it.copy(continueSession = !it.continueSession) }
@@ -1463,69 +1566,103 @@ fun BuildBoxDesktopApp(
                                                 val dir = File(wsPath)
                                                 if (!dir.exists() || !dir.isDirectory) {
                                                     pushToast("مسار المجلد المحلي غير صالح.", ToastType.ERROR)
-                                                } else {
+                                                } else if (!autoHealStatus.isActive) {
                                                     scope.launch {
+                                                        val maxAttempts = 3
                                                         isBusy = true
-                                                        updateActiveSession { s ->
-                                                            s.copy(
-                                                                items = s.items + AgentTimelineItem.SystemNoticeItem(
-                                                                    id = "heal-push-${System.nanoTime()}",
-                                                                    title = "بدء البناء والإصلاح التلقائي (Auto-Heal)",
-                                                                    detail = "جاري رفع التعديلات إلى ${repoObj.fullName} ومراقبة GitHub Actions..."
+                                                        try {
+                                                            for (attempt in 1..maxAttempts) {
+                                                                autoHealStatus = AutoHealStatus(
+                                                                    isActive = true,
+                                                                    attempt = attempt,
+                                                                    maxAttempts = maxAttempts,
+                                                                    lastSummary = "Pushing & monitoring attempt $attempt/$maxAttempts"
                                                                 )
-                                                            )
-                                                        }
-                                                        val uploadRes = client.pushProject(
-                                                            token = config.token,
-                                                            owner = repoObj.owner,
-                                                            repo = repoObj.name,
-                                                            branch = repoObj.defaultBranch,
-                                                            sourcePath = dir,
-                                                            outputType = null,
-                                                            isPagesOnly = false,
-                                                            skipCi = false,
-                                                            customCommitMessage = "AI Harness Auto-Heal (${activeAgentSession.provider.shortLabel})",
-                                                            onLog = {}
-                                                        )
-                                                        if (uploadRes.isFailure) {
-                                                            pushToast(uploadRes.exceptionOrNull()?.message ?: "فشل الرفع", ToastType.ERROR)
-                                                            isBusy = false
-                                                            return@launch
-                                                        }
-                                                        selectedRepo = repoObj
-                                                        pushToast("تم الرفع! جاري انتظار نتيجة البناء على GitHub...", ToastType.INFO)
-                                                        delay(5000L)
-                                                        var finishedRun: WorkflowRunItem? = null
-                                                        for (attempt in 0 until 36) {
-                                                            val runsRes = client.listWorkflowRuns(config.token, repoObj.owner, repoObj.name)
-                                                            val latest = runsRes.getOrNull()?.firstOrNull()
-                                                            if (latest != null && latest.status.equals("completed", ignoreCase = true)) {
-                                                                finishedRun = latest
-                                                                break
-                                                            }
-                                                            delay(5000L)
-                                                        }
-                                                        isBusy = false
-                                                        val run = finishedRun
-                                                        if (run == null) {
-                                                            pushToast("البناء ما زال قيد التنفيذ — يمكنك متابعته من تبويب السجلات.", ToastType.INFO)
-                                                        } else if (run.conclusion == "success") {
-                                                            pushToast("نجح البناء على GitHub (#${run.runNumber})!", ToastType.SUCCESS)
-                                                            updateActiveSession { s ->
-                                                                s.copy(
-                                                                    items = s.items + AgentTimelineItem.SystemNoticeItem(
-                                                                        id = "heal-ok-${System.nanoTime()}",
-                                                                        title = "نجح البناء #${run.runNumber}",
-                                                                        detail = "اكتمل بناء ${repoObj.fullName} بنجاح بدون أخطاء."
+                                                                recordTrace(activeAgentSession, "auto_heal.attempt", "$attempt/$maxAttempts -> ${repoObj.fullName}")
+                                                                updateActiveSession { s ->
+                                                                    s.copy(
+                                                                        items = s.items + AgentTimelineItem.SystemNoticeItem(
+                                                                            id = "heal-push-${System.nanoTime()}",
+                                                                            title = "حلقة الإصلاح التلقائي (Auto-Heal $attempt/$maxAttempts)",
+                                                                            detail = "جاري رفع التعديلات إلى ${repoObj.fullName} ومراقبة GitHub Actions..."
+                                                                        )
                                                                     )
+                                                                }
+                                                                val uploadRes = client.pushProject(
+                                                                    token = config.token,
+                                                                    owner = repoObj.owner,
+                                                                    repo = repoObj.name,
+                                                                    branch = repoObj.defaultBranch,
+                                                                    sourcePath = dir,
+                                                                    outputType = null,
+                                                                    isPagesOnly = false,
+                                                                    skipCi = false,
+                                                                    customCommitMessage = "AI Harness Auto-Heal #$attempt (${activeAgentSession.provider.shortLabel})",
+                                                                    onLog = {}
                                                                 )
+                                                                if (uploadRes.isFailure) {
+                                                                    pushToast(uploadRes.exceptionOrNull()?.message ?: "فشل الرفع", ToastType.ERROR)
+                                                                    break
+                                                                }
+                                                                selectedRepo = repoObj
+                                                                delay(5000L)
+                                                                var finishedRun: WorkflowRunItem? = null
+                                                                for (poll in 0 until 36) {
+                                                                    val runsRes = client.listWorkflowRuns(config.token, repoObj.owner, repoObj.name)
+                                                                    val latest = runsRes.getOrNull()?.firstOrNull()
+                                                                    if (latest != null && latest.status.equals("completed", ignoreCase = true)) {
+                                                                        finishedRun = latest
+                                                                        break
+                                                                    }
+                                                                    delay(5000L)
+                                                                }
+                                                                val run = finishedRun
+                                                                if (run == null) {
+                                                                    pushToast("البناء ما زال قيد التنفيذ — راقبه من تبويب السجلات.", ToastType.INFO)
+                                                                    break
+                                                                } else if (run.conclusion == "success") {
+                                                                    pushToast("نجح البناء على GitHub (#${run.runNumber})!", ToastType.SUCCESS)
+                                                                    recordTrace(activeAgentSession, "auto_heal.success", "Run #${run.runNumber}", level = TraceLevel.SUCCESS)
+                                                                    updateActiveSession { s ->
+                                                                        s.copy(
+                                                                            items = s.items + AgentTimelineItem.SystemNoticeItem(
+                                                                                id = "heal-ok-${System.nanoTime()}",
+                                                                                title = "نجح البناء #${run.runNumber} (Auto-Heal)",
+                                                                                detail = "اكتمل بناء ${repoObj.fullName} بنجاح بدون أخطاء."
+                                                                            )
+                                                                        )
+                                                                    }
+                                                                    break
+                                                                } else if (attempt < maxAttempts) {
+                                                                    pushToast("فشل البناء #${run.runNumber} — جاري إصلاح الخطأ تلقائياً ($attempt/$maxAttempts)...", ToastType.INFO)
+                                                                    val rawLog = client.fetchRunLogText(config.token, repoObj.owner, repoObj.name, run.id).getOrNull().orEmpty()
+                                                                    val analyzed = DesktopLogAnalyzer.analyze(rawLog, repoObj.fullName)
+                                                                    val safePrompt = HarnessObservability.wrapUntrustedCiLog(analyzed.aiFixPrompt, repoObj.fullName, run.runNumber)
+                                                                    val fixed = runAgentPromptAwait(
+                                                                        promptText = safePrompt,
+                                                                        displayPrompt = "إصلاح تلقائي لفشل البناء #${run.runNumber} (${analyzed.categoryTitle})"
+                                                                    )
+                                                                    if (!fixed) {
+                                                                        recordTrace(activeAgentSession, "auto_heal.aborted", "Agent turn failed", level = TraceLevel.ERROR)
+                                                                        break
+                                                                    }
+                                                                } else {
+                                                                    recordTrace(activeAgentSession, "auto_heal.circuit_breaker", "Reached max attempts ($maxAttempts)", level = TraceLevel.ERROR)
+                                                                    updateActiveSession { s ->
+                                                                        s.copy(
+                                                                            items = s.items + AgentTimelineItem.SystemNoticeItem(
+                                                                                id = "heal-cb-${System.nanoTime()}",
+                                                                                title = "توقف قاطع الدائرة (Circuit Breaker)",
+                                                                                detail = "وصلت حلقة الإصلاح التلقائي إلى الحد الأقصى ($maxAttempts محاولات). راجع السجل #${run.runNumber} يدوياً.",
+                                                                                isError = true
+                                                                            )
+                                                                        )
+                                                                    }
+                                                                }
                                                             }
-                                                        } else {
-                                                            pushToast("فشل البناء #${run.runNumber} — جاري إرسال السجل للوكيل للإصلاح...", ToastType.ERROR)
-                                                            val logRes = client.fetchRunLogText(config.token, repoObj.owner, repoObj.name, run.id)
-                                                            val rawLog = logRes.getOrNull().orEmpty()
-                                                            val analyzed = DesktopLogAnalyzer.analyze(rawLog, repoObj.fullName)
-                                                            runAgentPrompt(analyzed.aiFixPrompt)
+                                                        } finally {
+                                                            autoHealStatus = AutoHealStatus()
+                                                            isBusy = false
                                                         }
                                                     }
                                                 }
@@ -1533,6 +1670,83 @@ fun BuildBoxDesktopApp(
                                         },
                                         gitChanges = gitChanges,
                                         onRefreshGitChanges = { refreshGitChanges() },
+                                        autoHealStatus = autoHealStatus,
+                                        traceEvents = traceEvents,
+                                        isAuditLogEnabled = config.enableHarnessAuditLog,
+                                        onToggleAuditLog = {
+                                            val next = !config.enableHarnessAuditLog
+                                            config = config.copy(enableHarnessAuditLog = next)
+                                            client.saveConfig(config)
+                                            HarnessObservability.isAuditEnabled = next
+                                            pushToast(if (next) "تم تفعيل التسجيل المحلي للمراقبة." else "تم إيقاف التسجيل المحلي للمراقبة.", ToastType.INFO)
+                                        },
+                                        onClearTraceEvents = { traceEvents = emptyList() },
+                                        onFeedbackMessage = { msgId, fb, note ->
+                                            updateActiveSession { s ->
+                                                s.copy(items = s.items.map { item ->
+                                                    if (item is AgentTimelineItem.AgentMessageItem && item.id == msgId) {
+                                                        item.copy(feedback = fb, feedbackNote = note)
+                                                    } else item
+                                                })
+                                            }
+                                            HarnessObservability.recordFeedback(activeAgentSession.id, msgId, activeAgentSession.provider, fb, note)
+                                        },
+                                        onRevertFile = { ch ->
+                                            val ws = activeAgentSession.workspacePath
+                                            if (ws.isNotBlank()) {
+                                                scope.launch {
+                                                    AgentSessionStore.revertWorkspaceFile(ws, ch.path, ch.statusCode)
+                                                        .onSuccess { msg ->
+                                                            recordTrace(activeAgentSession, "git.revert_file", ch.path, level = TraceLevel.SUCCESS)
+                                                            refreshGitChanges(ws)
+                                                            pushToast(msg, ToastType.SUCCESS)
+                                                        }
+                                                        .onFailure { err ->
+                                                            pushToast(err.message ?: "تعذر التراجع عن الملف", ToastType.ERROR)
+                                                        }
+                                                }
+                                            }
+                                        },
+                                        onRevertAllChanges = {
+                                            val ws = activeAgentSession.workspacePath
+                                            if (ws.isNotBlank()) {
+                                                scope.launch {
+                                                    AgentSessionStore.revertAllWorkspaceChanges(ws)
+                                                        .onSuccess { msg ->
+                                                            recordTrace(activeAgentSession, "git.revert_all", ws, level = TraceLevel.WARN)
+                                                            refreshGitChanges(ws)
+                                                            pushToast(msg, ToastType.SUCCESS)
+                                                        }
+                                                        .onFailure { err ->
+                                                            pushToast(err.message ?: "تعذر التراجع عن التعديلات", ToastType.ERROR)
+                                                        }
+                                                }
+                                            }
+                                        },
+                                        onRecoveryAction = { act ->
+                                            when (act) {
+                                                FailureRecoveryAction.RETRY_LAST -> {
+                                                    val lastUserPrompt = activeAgentSession.items
+                                                        .filterIsInstance<AgentTimelineItem.UserPromptItem>()
+                                                        .lastOrNull()?.text
+                                                    if (!lastUserPrompt.isNullOrBlank() && !activeAgentSession.isRunning) {
+                                                        runAgentPrompt(lastUserPrompt)
+                                                    }
+                                                }
+                                                FailureRecoveryAction.SWITCH_SAFE_MODE -> {
+                                                    updateActiveSession { it.copy(permissionMode = HarnessPermissionMode.SAFE_READ_ONLY) }
+                                                    pushToast("تم التبديل إلى وضع القراءة الآمنة (Safe Mode).", ToastType.INFO)
+                                                }
+                                                FailureRecoveryAction.OPEN_CLI_SETTINGS -> {
+                                                    settingsModalSection = "cli_agents"
+                                                    showSettingsModal = true
+                                                }
+                                                FailureRecoveryAction.NONE -> {}
+                                            }
+                                        },
+                                        onEditAndRetryPrompt = { text ->
+                                            harnessComposerText = text
+                                        },
                                         onRefreshClis = ::refreshCliStatuses,
                                         onOpenCliSettings = {
                                             settingsModalSection = "cli_agents"
